@@ -16,13 +16,15 @@ Install Agentcy and its terminal UI on macOS or Linux, then register the bridge 
 
 ### Install release binaries
 
-Release binaries are available for Apple silicon and Intel Macs, and for ARM64 and x86-64 Linux. Pick the tag you want from the [GitHub releases](https://github.com/witseko/agentcy/releases). Replace the example tag below with that tag.
+Release binaries are available for Apple silicon and Intel Macs, and for ARM64 and x86-64 Linux. These commands install the latest release. The second command checks out the newest release tag, so the checkout matches the binaries.
 
 ```bash
-git clone --branch v0.8.0 https://github.com/witseko/agentcy.git
-cd agentcy
+git clone https://github.com/witseko/agentcy.git
+cd agentcy && git checkout "$(git describe --tags --abbrev=0)"
 make setup-release
 ```
+
+To install another release, pick its tag from the [GitHub releases](https://github.com/witseko/agentcy/releases) and check out that tag, for example `git checkout v0.16.0`.
 
 `make setup-release` selects the files for your platform and checks each file's SHA-256 hash before installing it. It uses the release that matches the checkout's `VERSION` file. If GitHub returns HTTP 404 because your version has no release, check out a published tag or build your current checkout from source.
 
