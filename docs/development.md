@@ -166,7 +166,7 @@ make release-files
 
 `make mcpb` builds the two extensions into `dist/` (needs `npx`). Then `make checksums` writes `SHA256SUMS` for all release files.
 
-The build is reproducible and static (`CGO_ENABLED=0`): the same source, version, and Go release give the same bytes on every machine. The release workflow builds with Go 1.27.4, so use that Go release to compare a local build with a release binary.
+The build is reproducible and static (`CGO_ENABLED=0`): the same source, version, and Go release give the same bytes on every machine. The release workflow builds with Go 1.27.5, so use that Go release to compare a local build with a release binary.
 
 ## Versions and releases
 
