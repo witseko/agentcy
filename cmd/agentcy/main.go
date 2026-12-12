@@ -2,7 +2,8 @@
 // fresh worker, the launcher of the terminal UI, the team kickoff command, the conversation
 // reader, the conversation export, the store list, the station run wrapper and the station
 // load view, the Cursor registration and hooks, the Claude Code hook and its registration,
-// the Codex hook and its registration, and the command that registers the server in Z.ai ZCode. It accepts the flags of the
+// the Codex hook and its registration, the command that registers the server in Z.ai
+// ZCode, and the Slack approval hook and broker. It accepts the flags of the
 // Python command (the former Python core's tools/cli.py) so existing host registrations
 // keep working.
 package main
@@ -62,6 +63,10 @@ func run(arguments []string) int {
 			return runCodexHook(arguments[1:])
 		case "register-codex-hook":
 			return runRegisterCodexHook(arguments[1:])
+		case "approval-hook":
+			return runApprovalHook(arguments[1:])
+		case "approvals":
+			return runApprovals(arguments[1:])
 		}
 	}
 	return runShim(arguments)
