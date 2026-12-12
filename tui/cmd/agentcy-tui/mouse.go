@@ -225,22 +225,7 @@ func (m model) clickInvite(x int, row int, height int) (tea.Model, tea.Cmd) {
 		m.inviteWindow.open = false
 		return m, nil
 	}
-	slot := slotOf[row-top]
-	slots := m.promptSlots()
-	if slot < 0 || slot >= len(slots) {
-		return m, nil
-	}
-	m.inviteWindow.selected = slot
-	if slots[slot] == openInviteCard {
-		if _, found := m.knownOpenInvite(); !found {
-			return m.inform("Open invite is active from another session. Press r to rotate and get a prompt."), nil
-		}
-		return m.copyOpenPrompt()
-	}
-	if _, found := m.knownInvitation(slots[slot]); !found {
-		return m.inform("No prompt for " + cleanLine(slots[slot]) + " in this session. Press r for a new code."), nil
-	}
-	return m.copyPrompt(slots[slot])
+	return m.copyInviteSlot(slotOf[row-top])
 }
 
 // clickForm focuses the clicked field. A click on a worker's source changes it, and a click

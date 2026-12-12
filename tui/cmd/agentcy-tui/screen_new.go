@@ -75,7 +75,7 @@ func newNameInput(value string) textinput.Model {
 	input := textinput.New()
 	input.Prompt = ""
 	input.CharLimit = maxNameLength
-	input.SetWidth(nameFieldWidth)
+	input.SetWidth(nameFieldWidth - 1)
 	input.SetValue(value)
 	return input
 }

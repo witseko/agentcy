@@ -143,26 +143,7 @@ func (m model) inviteKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "down", "j":
 		m.inviteWindow.selected = min(m.inviteWindow.selected+1, max(len(slots)-1, 0))
 	case "c":
-		if len(slots) == 0 {
-			return m, nil
-		}
-		name := slots[min(m.inviteWindow.selected, len(slots)-1)]
-		if name == openInviteCard {
-			if _, found := m.knownOpenInvite(); !found {
-				return m.inform("Open invite is active from another session. Press r to rotate and get a prompt."), nil
-			}
-			next, command := m.copyOpenPrompt()
-			updated := next.(model)
-			updated.inviteWindow.selected = min(updated.inviteWindow.selected+1, len(slots)-1)
-			return updated, command
-		}
-		if _, found := m.knownInvitation(name); !found {
-			return m.inform("No prompt for " + cleanLine(name) + " in this session. Press r for a new code."), nil
-		}
-		next, command := m.copyPrompt(name)
-		updated := next.(model)
-		updated.inviteWindow.selected = min(updated.inviteWindow.selected+1, len(slots)-1)
-		return updated, command
+		return m.copyInviteSlot(min(m.inviteWindow.selected, len(slots)-1))
 	case "r":
 		if len(slots) == 0 {
 			return m, nil
@@ -185,6 +166,68 @@ func (m model) inviteKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// copyInviteSlot selects and copies the requested card. The selection moves on only after
+// the clipboard reports success (see onCopied).
+func (m model) copyInviteSlot(slot int) (tea.Model, tea.Cmd) {
+	slots := m.promptSlots()
+	if slot < 0 || slot >= len(slots) {
+		return m, nil
+	}
+	m.inviteWindow.selected = slot
+	name := slots[slot]
+	if name == openInviteCard {
+		if _, found := m.knownOpenInvite(); !found {
+			return m.inform("Open invite is active from another session. Press r to rotate and get a prompt."), nil
+		}
+		return m.copyOpenPrompt()
+	}
+	if _, found := m.knownInvitation(name); !found {
+		return m.inform("No prompt for " + cleanLine(name) + " in this session. Press r for a new code."), nil
+	}
+	return m.copyPrompt(name)
+}
+
+// copyNextInviteSlot copies the first card not yet copied, starting at the selected card.
+func (m model) copyNextInviteSlot() (tea.Model, tea.Cmd) {
+	slot := m.nextUncopiedSlot(m.inviteWindow.selected)
+	if slot < 0 {
+		return m.inform("Every prompt is copied. Select a card and press c to copy it again."), nil
+	}
+	return m.copyInviteSlot(slot)
+}
+
+// nextUncopiedSlot returns the first card at or after from, wrapping around, whose prompt is
+// not copied yet, or -1 when every card is copied.
+func (m model) nextUncopiedSlot(from int) int {
+	slots := m.promptSlots()
+	for offset := range slots {
+		slot := (max(from, 0) + offset) % len(slots)
+		if !m.inviteWindow.copied[inviteCopyKey(slots[slot])] {
+			return slot
+		}
+	}
+	return -1
+}
+
+// inviteSlotIndex returns the card index of the named slot, or -1.
+func (m model) inviteSlotIndex(name string) int {
+	key := inviteCopyKey(name)
+	for index, slot := range m.promptSlots() {
+		if inviteCopyKey(slot) == key {
+			return index
+		}
+	}
+	return -1
+}
+
+// inviteCopyKey returns the key a card uses in the copied set.
+func inviteCopyKey(name string) string {
+	if name == openInviteCard {
+		return openInviteCard
+	}
+	return foldName(name)
+}
+
 // copyOpenPrompt copies the shared open-invite prompt to the clipboard.
 func (m model) copyOpenPrompt() (tea.Model, tea.Cmd) {
 	invitation, _ := m.knownOpenInvite()
@@ -203,32 +246,50 @@ func (m model) copyPrompt(name string) (tea.Model, tea.Cmd) {
 	if m.inviteWindow.copied == nil {
 		m.inviteWindow.copied = map[string]bool{}
 	}
-	m.inviteWindow.copied[foldName(name)] = true
+	m.inviteWindow.copied[inviteCopyKey(name)] = true
 	return m, m.copyCmd(clean(invitation.JoinPrompt), func(err error) tea.Msg {
 		return copiedMsg{name: name, err: err}
 	})
 }
 
-// onCopied reports the clipboard result.
+// onCopied reports the clipboard result. On success the selection moves to the next card not
+// yet copied; on failure it returns to the failed card, so Copy next tries it again.
 func (m model) onCopied(msg copiedMsg) model {
-	key := foldName(msg.name)
-	if msg.name == openInviteCard {
-		key = openInviteCard
-	}
+	key := inviteCopyKey(msg.name)
+	slot := m.inviteSlotIndex(msg.name)
 	if msg.err != nil {
 		delete(m.inviteWindow.copied, key)
+		if slot >= 0 {
+			m.inviteWindow.selected = slot
+		}
 		return m.showError("Not copied: " + msg.err.Error())
 	}
-	if msg.name == openInviteCard {
-		return m.showSuccess("Copied the shared open-invite prompt. Paste it into any chat to join.")
+	if next := m.nextUncopiedSlot(slot + 1); slot >= 0 && next >= 0 {
+		m.inviteWindow.selected = next
 	}
-	return m.showSuccess("Copied the prompt for " + cleanLine(msg.name) + ". Paste it into its chat.")
+	text := "Copied the prompt for " + cleanLine(msg.name) + ". Paste it into its chat."
+	if msg.name == openInviteCard {
+		text = "Copied the shared open-invite prompt. Paste it into any chat to join."
+	}
+	// A success popup would cover the invite window and its Copy next button.
+	if m.inviteWindow.open {
+		return m.inform(text)
+	}
+	return m.showSuccess(text)
 }
 
 // drawInvite draws the invite window over the main view.
 func (m model) drawInvite(body []string) []string {
 	box, row, col, _ := m.inviteLayout(len(body))
 	return overlay(body, box, row, col, m.width)
+}
+
+// inviteButtons renders the controls below the prompt cards.
+func (m model) inviteButtons() (string, []span) {
+	if m.nextUncopiedSlot(m.inviteWindow.selected) < 0 {
+		return m.buttons(button{id: "done", label: "Done", primary: true})
+	}
+	return m.buttons(button{id: "done", label: "Done"}, button{id: "copy-next", label: "Copy next", primary: true})
 }
 
 // inviteLayout builds the invite window and places it on a body of the given height. slotOf
@@ -244,7 +305,7 @@ func (m model) inviteLayout(bodyHeight int) (box []string, row int, col int, slo
 			launched++
 		}
 	}
-	lineSlot := []int{-1, -1, -1, -1}
+
 	lines := []string{
 		brightStyle.Render("Paste these into your chats"),
 		dimStyle.Render(fmt.Sprintf("%d slot(s) wait for a chat · %d run from a plugin", len(slots), launched)),
@@ -254,58 +315,29 @@ func (m model) inviteLayout(bodyHeight int) (box []string, row int, col int, slo
 	switch {
 	case !m.chat.loaded:
 		lines = append(lines, dimStyle.Render("Loading the slots."), "")
-		lineSlot = append(lineSlot, -1, -1)
 	case len(slots) == 0:
 		lines = append(lines, okStyle.Render("✓")+textStyle.Render(" Every slot has joined or runs from a plugin."), "")
-		lineSlot = append(lineSlot, -1, -1)
 	}
-	for index, name := range slots {
-		selected := index == min(m.inviteWindow.selected, len(slots)-1)
-		action, _ := m.buttons(button{id: fmt.Sprintf("card:%d", index), label: "Copy"})
-		copyKey := foldName(name)
-		if name == openInviteCard {
-			copyKey = openInviteCard
-		}
-		mark := "  "
-		if m.inviteWindow.copied[copyKey] {
-			mark, action = okStyle.Render("✓ "), okStyle.Render("copied")
-		}
-		if selected && !m.inviteWindow.copied[copyKey] {
-			mark = accentStyle.Render("› ")
-		}
-		var title, prompt string
-		if name == openInviteCard {
-			title = mark + accentStyle.Render("Open invite") + " " + dimStyle.Render("anyone (reusable)")
-			prompt = dimStyle.Render("Active from another session. Press r to rotate and get a prompt.")
-			if invitation, found := m.knownOpenInvite(); found {
-				prompt = textStyle.Render(cleanLine(invitation.JoinPrompt))
-			}
-		} else {
-			member := m.chat.view.Status.Members[name]
-			title = mark + roleStyle(member.Role).Render(cleanLine(name)) + " " + dimStyle.Render(member.Role)
-			prompt = dimStyle.Render("No prompt in this session. Press r for a new code.")
-			if invitation, found := m.knownInvitation(name); found {
-				prompt = textStyle.Render(cleanLine(invitation.JoinPrompt))
-			}
-		}
-		gap := max(inner-ansi.StringWidth(title)-ansi.StringWidth(action), 1)
-		card := []string{title + strings.Repeat(" ", gap) + action, "  " + pad(prompt, inner-2)}
-		for _, line := range card {
-			switch {
-			case selected:
-				lines = append(lines, fill(line, inner, colorSelect))
-			case m.hover == fmt.Sprintf("cardrow:%d", index):
-				lines = append(lines, fill(line, inner, colorBand))
-			default:
-				lines = append(lines, line)
-			}
-			lineSlot = append(lineSlot, index)
-		}
-		lines = append(lines, "")
-		lineSlot = append(lineSlot, -1)
+	// Reserve rows for the border, the footer, and at least one card when it fits.
+	reserved := 3
+	if len(slots) > 0 {
+		reserved += 3
 	}
-	done, _ := m.buttons(button{id: "done", label: "Done", primary: true})
-	lines = append(lines, done+"   "+keyHints("c", "copy next", "v", "view", "r", "new code", "o", "open invite"))
+	lines = lines[:min(len(lines), max(bodyHeight-reserved, 0))]
+	lineSlot := make([]int, len(lines))
+	for index := range lineSlot {
+		lineSlot[index] = -1
+	}
+	selected := min(m.inviteWindow.selected, len(slots)-1)
+	visible := min(len(slots), max(bodyHeight-len(lines)-3, 0)/3)
+	first := scrollFirst(len(slots), selected, visible)
+	for index := first; index < first+visible; index++ {
+		card := m.inviteCard(index, slots[index], index == selected, inner)
+		lines = append(lines, card...)
+		lineSlot = append(lineSlot, index, index, -1)
+	}
+	footer, _ := m.inviteButtons()
+	lines = append(lines, footer)
 	lineSlot = append(lineSlot, -1)
 
 	box = []string{accentStyle.Render("┌" + strings.Repeat("─", width-2) + "┐")}
@@ -319,4 +351,44 @@ func (m model) inviteLayout(bodyHeight int) (box []string, row int, col int, slo
 	row = max((bodyHeight-len(box))/3, 0)
 	col = max((m.width-width)/2, 0)
 	return box, row, col, slotOf
+}
+
+// inviteCard draws a prompt preview and leaves space for its copy control.
+func (m model) inviteCard(index int, name string, selected bool, inner int) []string {
+	action, _ := m.buttons(button{id: fmt.Sprintf("card:%d", index), label: "Copy"})
+	copyKey := inviteCopyKey(name)
+	mark := "  "
+	if m.inviteWindow.copied[copyKey] {
+		mark, action = okStyle.Render("✓ "), okStyle.Render("copied")
+	}
+	if selected && !m.inviteWindow.copied[copyKey] {
+		mark = accentStyle.Render("› ")
+	}
+	var title, prompt string
+	if name == openInviteCard {
+		title = mark + accentStyle.Render("Open invite") + " " + dimStyle.Render("anyone (reusable)")
+		prompt = dimStyle.Render("Active from another session. Press r to rotate and get a prompt.")
+		if invitation, found := m.knownOpenInvite(); found {
+			prompt = textStyle.Render(cleanLine(invitation.JoinPrompt))
+		}
+	} else {
+		member := m.chat.view.Status.Members[name]
+		title = mark + roleStyle(member.Role).Render(cleanLine(name)) + " " + dimStyle.Render(member.Role)
+		prompt = dimStyle.Render("No prompt in this session. Press r for a new code.")
+		if invitation, found := m.knownInvitation(name); found {
+			prompt = textStyle.Render(cleanLine(invitation.JoinPrompt))
+		}
+	}
+	titleWidth := max(inner-ansi.StringWidth(action)-1, 0)
+	title = pad(title, titleWidth)
+	card := []string{title + " " + action, "  " + pad(prompt, inner-2), ""}
+	for row := range card[:2] {
+		switch {
+		case selected:
+			card[row] = fill(card[row], inner, colorSelect)
+		case m.hover == fmt.Sprintf("cardrow:%d", index):
+			card[row] = fill(card[row], inner, colorBand)
+		}
+	}
+	return card
 }
