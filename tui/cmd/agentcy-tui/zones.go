@@ -150,13 +150,12 @@ func (m model) inviteZones(bodyHeight int) []zone {
 	box, top, left, slotOf := m.inviteLayout(bodyHeight)
 	inner := min(inviteBoxWidth, m.width-4) - 4
 	var zones []zone
-	seen := map[int]bool{}
+	slots := m.promptSlots()
 	for index, slot := range slotOf {
-		if slot < 0 || seen[slot] {
+		if slot < 0 || index > 0 && slotOf[index-1] == slot {
 			continue
 		}
-		seen[slot] = true
-		slotName := m.promptSlots()[slot]
+		slotName := slots[slot]
 		copyKey := foldName(slotName)
 		if slotName == openInviteCard {
 			copyKey = openInviteCard
@@ -167,8 +166,8 @@ func (m model) inviteZones(bodyHeight int) []zone {
 		_, spans := m.buttons(button{id: fmt.Sprintf("card:%d", slot), label: "Copy"})
 		zones = append(zones, place(spans, left+2+inner-buttonsWidth(spans), 1+top+index)...)
 	}
-	_, spans := m.buttons(button{id: "done", label: "Done", primary: true})
-	return append(zones, place(spans, left+2, 1+top+len(box)-2)...)
+	_, spans := m.inviteButtons()
+	return append(zones, place(visibleSpans(spans, inner), left+2, 1+top+len(box)-2)...)
 }
 
 // formZones lists the buttons of the new chat form on the rows they show on.
@@ -351,21 +350,10 @@ func (m model) clickZone(id string) (tea.Model, tea.Cmd) {
 		return copied, tea.Batch(focus, command)
 	case "card":
 		slot, err := strconv.Atoi(argument)
-		slots := m.promptSlots()
-		if err != nil || slot < 0 || slot >= len(slots) {
+		if err != nil {
 			return m, nil
 		}
-		m.inviteWindow.selected = slot
-		if slots[slot] == openInviteCard {
-			if _, found := m.knownOpenInvite(); !found {
-				return m.inform("Open invite is active from another session. Press r to rotate and get a prompt."), nil
-			}
-			return m.copyOpenPrompt()
-		}
-		if _, found := m.knownInvitation(slots[slot]); !found {
-			return m.inform("No prompt for " + cleanLine(slots[slot]) + " in this session. Press r for a new code."), nil
-		}
-		return m.copyPrompt(slots[slot])
+		return m.copyInviteSlot(slot)
 	case "done":
 		m.inviteWindow.open = false
 		return m, nil

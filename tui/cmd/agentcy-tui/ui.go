@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -587,6 +588,19 @@ func (m model) inform(text string) model {
 	return m
 }
 
+// resizeTextInput recalculates the visible text at the new width and preserves the cursor.
+func resizeTextInput(input *textinput.Model, width int) {
+	width = max(width, 1)
+	if input.Width() == width {
+		return
+	}
+	position := input.Position()
+	input.SetWidth(width)
+	// SetWidth leaves the old viewport in place. Moving to the end rebuilds it.
+	input.CursorEnd()
+	input.SetCursor(position)
+}
+
 // resizeInputs fits the text fields that exist to the terminal size. The form and the chat
 // input are created when their screen first opens.
 func (m *model) resizeInputs() {
@@ -597,17 +611,17 @@ func (m *model) resizeInputs() {
 	if m.chat.id != "" {
 		m.chat.resize(center)
 		// The summary field sits in the close dialog after its "Summary " label and a cursor.
-		m.chat.summary.SetWidth(max(popupWidth(m.width, popupMaxWidth)-4-len("Summary ")-1, 10))
+		resizeTextInput(&m.chat.summary, popupWidth(m.width, popupMaxWidth)-4-len("Summary ")-1)
 	}
-	m.search.input.SetWidth(max(center-6, 10))
+	resizeTextInput(&m.search.input, center-6)
 	if m.rename.open {
-		m.rename.input.SetWidth(max(popupWidth(m.width, popupMaxWidth)-4-len("Title ")-1, 10))
+		resizeTextInput(&m.rename.input, popupWidth(m.width, popupMaxWidth)-4-len("Title ")-1)
 	}
 	if m.goal.open {
-		m.goal.input.SetWidth(max(popupWidth(m.width, popupMaxWidth)-4-len("Goal  ")-1, 10))
+		resizeTextInput(&m.goal.input, popupWidth(m.width, popupMaxWidth)-4-len("Goal  ")-1)
 	}
 	if m.teamsWindow.naming {
-		m.teamsWindow.name.SetWidth(max(popupWidth(m.width, popupMaxWidth)-4-len("Name ")-1, 10))
+		resizeTextInput(&m.teamsWindow.name, popupWidth(m.width, popupMaxWidth)-4-len("Name ")-1)
 	}
 }
 
