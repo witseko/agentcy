@@ -166,7 +166,8 @@ func (m model) inviteKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// copyInviteSlot copies the requested card and selects the next card when there is one.
+// copyInviteSlot selects and copies the requested card. The selection moves on only after
+// the clipboard reports success (see onCopied).
 func (m model) copyInviteSlot(slot int) (tea.Model, tea.Cmd) {
 	slots := m.promptSlots()
 	if slot < 0 || slot >= len(slots) {
@@ -178,14 +179,53 @@ func (m model) copyInviteSlot(slot int) (tea.Model, tea.Cmd) {
 		if _, found := m.knownOpenInvite(); !found {
 			return m.inform("Open invite is active from another session. Press r to rotate and get a prompt."), nil
 		}
-		m.inviteWindow.selected = min(slot+1, len(slots)-1)
 		return m.copyOpenPrompt()
 	}
 	if _, found := m.knownInvitation(name); !found {
 		return m.inform("No prompt for " + cleanLine(name) + " in this session. Press r for a new code."), nil
 	}
-	m.inviteWindow.selected = min(slot+1, len(slots)-1)
 	return m.copyPrompt(name)
+}
+
+// copyNextInviteSlot copies the first card not yet copied, starting at the selected card.
+func (m model) copyNextInviteSlot() (tea.Model, tea.Cmd) {
+	slot := m.nextUncopiedSlot(m.inviteWindow.selected)
+	if slot < 0 {
+		return m.inform("Every prompt is copied. Select a card and press c to copy it again."), nil
+	}
+	return m.copyInviteSlot(slot)
+}
+
+// nextUncopiedSlot returns the first card at or after from, wrapping around, whose prompt is
+// not copied yet, or -1 when every card is copied.
+func (m model) nextUncopiedSlot(from int) int {
+	slots := m.promptSlots()
+	for offset := range slots {
+		slot := (max(from, 0) + offset) % len(slots)
+		if !m.inviteWindow.copied[inviteCopyKey(slots[slot])] {
+			return slot
+		}
+	}
+	return -1
+}
+
+// inviteSlotIndex returns the card index of the named slot, or -1.
+func (m model) inviteSlotIndex(name string) int {
+	key := inviteCopyKey(name)
+	for index, slot := range m.promptSlots() {
+		if inviteCopyKey(slot) == key {
+			return index
+		}
+	}
+	return -1
+}
+
+// inviteCopyKey returns the key a card uses in the copied set.
+func inviteCopyKey(name string) string {
+	if name == openInviteCard {
+		return openInviteCard
+	}
+	return foldName(name)
 }
 
 // copyOpenPrompt copies the shared open-invite prompt to the clipboard.
@@ -206,26 +246,32 @@ func (m model) copyPrompt(name string) (tea.Model, tea.Cmd) {
 	if m.inviteWindow.copied == nil {
 		m.inviteWindow.copied = map[string]bool{}
 	}
-	m.inviteWindow.copied[foldName(name)] = true
+	m.inviteWindow.copied[inviteCopyKey(name)] = true
 	return m, m.copyCmd(clean(invitation.JoinPrompt), func(err error) tea.Msg {
 		return copiedMsg{name: name, err: err}
 	})
 }
 
-// onCopied reports the clipboard result.
+// onCopied reports the clipboard result. On success the selection moves to the next card not
+// yet copied; on failure it returns to the failed card, so Copy next tries it again.
 func (m model) onCopied(msg copiedMsg) model {
-	key := foldName(msg.name)
-	if msg.name == openInviteCard {
-		key = openInviteCard
-	}
+	key := inviteCopyKey(msg.name)
+	slot := m.inviteSlotIndex(msg.name)
 	if msg.err != nil {
 		delete(m.inviteWindow.copied, key)
+		if slot >= 0 {
+			m.inviteWindow.selected = slot
+		}
 		return m.showError("Not copied: " + msg.err.Error())
+	}
+	if next := m.nextUncopiedSlot(slot + 1); slot >= 0 && next >= 0 {
+		m.inviteWindow.selected = next
 	}
 	text := "Copied the prompt for " + cleanLine(msg.name) + ". Paste it into its chat."
 	if msg.name == openInviteCard {
 		text = "Copied the shared open-invite prompt. Paste it into any chat to join."
 	}
+	// A success popup would cover the invite window and its Copy next button.
 	if m.inviteWindow.open {
 		return m.inform(text)
 	}
@@ -240,10 +286,10 @@ func (m model) drawInvite(body []string) []string {
 
 // inviteButtons renders the controls below the prompt cards.
 func (m model) inviteButtons() (string, []span) {
-	if len(m.promptSlots()) == 0 {
+	if m.nextUncopiedSlot(m.inviteWindow.selected) < 0 {
 		return m.buttons(button{id: "done", label: "Done", primary: true})
 	}
-	return m.buttons(button{id: "done", label: "Done"}, button{id: "key:c", label: "Copy next", primary: true})
+	return m.buttons(button{id: "done", label: "Done"}, button{id: "copy-next", label: "Copy next", primary: true})
 }
 
 // inviteLayout builds the invite window and places it on a body of the given height. slotOf
@@ -310,10 +356,7 @@ func (m model) inviteLayout(bodyHeight int) (box []string, row int, col int, slo
 // inviteCard draws a prompt preview and leaves space for its copy control.
 func (m model) inviteCard(index int, name string, selected bool, inner int) []string {
 	action, _ := m.buttons(button{id: fmt.Sprintf("card:%d", index), label: "Copy"})
-	copyKey := foldName(name)
-	if name == openInviteCard {
-		copyKey = openInviteCard
-	}
+	copyKey := inviteCopyKey(name)
 	mark := "  "
 	if m.inviteWindow.copied[copyKey] {
 		mark, action = okStyle.Render("✓ "), okStyle.Render("copied")

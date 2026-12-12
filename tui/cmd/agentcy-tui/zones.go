@@ -156,11 +156,7 @@ func (m model) inviteZones(bodyHeight int) []zone {
 			continue
 		}
 		slotName := slots[slot]
-		copyKey := foldName(slotName)
-		if slotName == openInviteCard {
-			copyKey = openInviteCard
-		}
-		if m.inviteWindow.copied[copyKey] {
+		if m.inviteWindow.copied[inviteCopyKey(slotName)] {
 			continue
 		}
 		_, spans := m.buttons(button{id: fmt.Sprintf("card:%d", slot), label: "Copy"})
@@ -354,6 +350,8 @@ func (m model) clickZone(id string) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m.copyInviteSlot(slot)
+	case "copy-next":
+		return m.copyNextInviteSlot()
 	case "done":
 		m.inviteWindow.open = false
 		return m, nil

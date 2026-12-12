@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -13,28 +14,11 @@ import (
 // TestClickCopyNextAfterCopyingACard checks the visible invite controls after a new chat.
 func TestClickCopyNextAfterCopyingACard(t *testing.T) {
 	for _, height := range []int{14, 30} {
-		fake := &fakeOperator{view: ConversationView{
-			Conversation: testConversation,
-			Status: ConversationStatus{Open: true, Members: map[string]MemberStatus{
-				"Lead":     {Role: "lead", State: "invited"},
-				"Worker":   {Role: "worker", State: "invited"},
-				"Worker 2": {Role: "worker", State: "invited"},
-				"Worker 3": {Role: "worker", State: "invited"},
-			}},
-		}}
-		m := sized(newModel(fake, "/work"), 52, height)
 		var copied []string
-		m.clipboard = func(text string) error {
+		m := inviteAfterNewChat(t, height, func(text string) error {
 			copied = append(copied, text)
 			return nil
-		}
-		next, command := m.openForm()
-		m = drive(t, next.(model), command)
-		m = typeText(t, m, "Review retries")
-		m, _ = press(t, m, "ctrl+n")
-		m, _ = press(t, m, "ctrl+n")
-		m, command = press(t, m, "ctrl+s")
-		m = drive(t, m, command)
+		})
 		m = clickInviteLabel(t, m, "Copy")
 		m = clickInviteLabel(t, m, "Copy next")
 		if !slices.Equal(copied, []string{"join LEAD-CODE", "join W"}) {
@@ -45,6 +29,77 @@ func TestClickCopyNextAfterCopyingACard(t *testing.T) {
 			t.Fatalf("height %d: Done left the invite window open", height)
 		}
 	}
+}
+
+// TestCopyNextRetriesAFailedCopy checks that a failed copy keeps its card next in line.
+func TestCopyNextRetriesAFailedCopy(t *testing.T) {
+	var copied []string
+	fail := true
+	m := inviteAfterNewChat(t, 30, func(text string) error {
+		copied = append(copied, text)
+		if fail {
+			fail = false
+			return errors.New("no clipboard")
+		}
+		return nil
+	})
+	m = clickZoneAndDrive(t, m, "copy-next")
+	m = clickZoneAndDrive(t, m, "copy-next")
+	if !slices.Equal(copied, []string{"join LEAD-CODE", "join LEAD-CODE"}) {
+		t.Fatalf("clipboard writes = %v, want the lead prompt again after the failed copy", copied)
+	}
+}
+
+// TestCopyNextStopsWhenEveryPromptIsCopied checks that Copy next never copies a prompt twice.
+func TestCopyNextStopsWhenEveryPromptIsCopied(t *testing.T) {
+	var copied []string
+	m := inviteAfterNewChat(t, 30, func(text string) error {
+		copied = append(copied, text)
+		return nil
+	})
+	cards := len(m.promptSlots())
+	for range cards + 1 {
+		m = clickZoneAndDrive(t, m, "copy-next")
+	}
+	if len(copied) != cards || m.nextUncopiedSlot(0) >= 0 {
+		t.Fatalf("clipboard writes = %v, copied cards = %v, want each of the %d cards copied once",
+			copied, m.inviteWindow.copied, cards)
+	}
+	if label, _ := m.inviteButtons(); strings.Contains(ansi.Strip(label), "Copy next") {
+		t.Fatalf("invite buttons = %q, want no Copy next once every prompt is copied", ansi.Strip(label))
+	}
+}
+
+// inviteAfterNewChat starts a chat with a lead and three workers through the form and returns
+// the invite window it opens.
+func inviteAfterNewChat(t *testing.T, height int, clipboard func(string) error) model {
+	t.Helper()
+	fake := &fakeOperator{view: ConversationView{
+		Conversation: testConversation,
+		Status: ConversationStatus{Open: true, Members: map[string]MemberStatus{
+			"Lead":     {Role: "lead", State: "invited"},
+			"Worker":   {Role: "worker", State: "invited"},
+			"Worker 2": {Role: "worker", State: "invited"},
+			"Worker 3": {Role: "worker", State: "invited"},
+		}},
+	}}
+	m := sized(newModel(fake, "/work"), 52, height)
+	m.clipboard = clipboard
+	next, command := m.openForm()
+	m = drive(t, next.(model), command)
+	m = typeText(t, m, "Review retries")
+	// Add two worker rows to the form before starting the chat.
+	m, _ = press(t, m, "ctrl+n")
+	m, _ = press(t, m, "ctrl+n")
+	m, command = press(t, m, "ctrl+s")
+	return drive(t, m, command)
+}
+
+// clickZoneAndDrive runs a clickable control by its zone id and applies the messages it sends.
+func clickZoneAndDrive(t *testing.T, m model, id string) model {
+	t.Helper()
+	next, command := m.clickZone(id)
+	return drive(t, next.(model), command)
 }
 
 // clickInviteLabel clicks a control at the position of its rendered label.
