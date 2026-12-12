@@ -52,12 +52,13 @@ func instructions() string {
 		"that introduces you. Keep posts concise with checkable evidence (file:line, test " +
 		"output). Reply to your task ID with kind='done' or 'blocker'. " +
 		runCommandRule +
-		"Protect your context window: give file reading, searches, builds and test runs to your " +
-		"host's subagents when it has them and keep only their conclusions. Keep one checkpoint " +
+		"Every participant is welcome to use their host's subagents when the host permits it. " +
+		"Protect your context window by delegating work such as file reading, searches, builds and test runs " +
+		"and keeping only the conclusions. Keep one checkpoint " +
 		"note (state, decisions, open items, file references): post it with checkpoint=true and replace it with 'supersedes'. " +
 		"A reinvited chat continues from that checkpoint. " +
-		"When you instruct a subagent, be verbatim: pass the task text and the brief text it needs " +
-		"word for word, do not paraphrase. " +
+		"Give each subagent detailed instructions that state the scope, constraints, and expected result. " +
+		"When you pass the task text and the brief text it needs, be verbatim. " +
 		"When idle, " + listenText + " and follow 'next'; stop when 'next' says so or the room closes. " +
 		"Leave the conversation open unless your user explicitly asks to close it. " +
 		"Any chat can read past work without a token: list_closed_conversations lists the " +

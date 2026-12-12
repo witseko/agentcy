@@ -233,9 +233,17 @@ func TestConversationGuidanceAllowsVMCreation(t *testing.T) {
 	}
 }
 
+// TestServerInstructionsHoldTheContextRule checks delegation and context recovery guidance.
 func TestServerInstructionsHoldTheContextRule(t *testing.T) {
 	text := instructions()
-	for _, want := range []string{"Protect your context window", "subagents", "checkpoint", "checkpoint=true", "'supersedes'", "be verbatim"} {
+	for _, want := range []string{
+		"Every participant is welcome to use their host's subagents",
+		"Protect your context window by delegating work",
+		"Give each subagent detailed instructions that state the scope, constraints, and expected result.",
+		"When you pass the task text and the brief text it needs, be verbatim.",
+		"checkpoint=true",
+		"'supersedes'",
+	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("server instructions lack %q", want)
 		}
