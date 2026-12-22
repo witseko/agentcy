@@ -251,3 +251,64 @@ func TestSearchAcrossStoresKeepsTheNewestHits(t *testing.T) {
 		t.Errorf("first hit created at %d, want the newest message at %d", created, startUnix+100)
 	}
 }
+
+func TestStoresCountsTheOpenConversations(t *testing.T) {
+	handler, _ := acrossStoresHandler(t)
+	closed := createIn(t, handler, testWorkspace, "Finished", startUnix)
+	createIn(t, handler, testWorkspace, "Running", startUnix)
+	header := wire.ConversationHeader{CheckoutHeader: wire.CheckoutHeader{Directory: t.TempDir()}, Conversation: closed}
+	mustOperator(t, handler, &wire.OperatorClose{ConversationHeader: header}, startUnix+1)
+
+	result := mustOperator(t, handler, &wire.OperatorStores{}, startUnix+2)
+
+	stores, _ := result.Get("stores")
+	if store := stores.Items[0]; field(store, "conversations").Literal != "2" || field(store, "open").Literal != "1" {
+		t.Errorf("store = %s, want 2 conversations with 1 open", store.Compact())
+	}
+}
+
+func TestDeleteStoreRemovesOneStoreAndKeepsOldTokensOut(t *testing.T) {
+	handler, _ := acrossStoresHandler(t)
+	created := mustMember(t, handler, &wire.Create{
+		Workspace: testWorkspace, Brief: "Doomed", Initiator: "Lead", Invitees: []wire.Slot{{Name: "Worker"}},
+	}, startUnix).Result
+	createIn(t, handler, foreignWorkspace, "Kept", startUnix)
+	ctx, now := context.Background(), time.Unix(startUnix+1, 0)
+
+	outcome, err := handler.Operator(ctx, &wire.OperatorDeleteStore{Store: testWorkspace}, now)
+
+	if err != nil || len(outcome.Notify) != 1 || len(outcome.RevokeSessions) != 1 || outcome.Notify[0].Conversation != text(created, "conversation") {
+		t.Fatalf("outcome %+v, error %v, want the deleted room woken and its sessions closed", outcome, err)
+	}
+	_, err = handler.Member(ctx, &wire.Status{Workspace: testWorkspace, Token: text(created, "token")}, now)
+	if err == nil || err.Error() != deletedStoreError {
+		t.Errorf("status with an old token: %v, want %q", err, deletedStoreError)
+	}
+	stores, _ := mustOperator(t, handler, &wire.OperatorStores{}, startUnix+2).Get("stores")
+	if len(stores.Items) != 1 || text(stores.Items[0], "key") != foreignWorkspace {
+		t.Errorf("stores = %s, want only the other store", stores.Compact())
+	}
+	if _, err = handler.Operator(ctx, &wire.OperatorDeleteStore{Store: testWorkspace}, now); err == nil || err.Error() != unknownStore {
+		t.Errorf("second deletion: %v, want %q", err, unknownStore)
+	}
+	createIn(t, handler, testWorkspace, "Fresh start", startUnix+3)
+}
+
+func TestDeleteStoreIsRefusedWhileALaunchedWorkerRuns(t *testing.T) {
+	h := newCacheHarness(t, wire.Create{Invitees: []wire.Slot{{Name: "Worker"}}})
+	h.writeStore(`INSERT INTO assignment (id, room, slot, plugin, invite_hash, state, deadline, created, updated, cancel_requested)
+		SELECT 'run', room, id, 'fake', 'hash', 'running', ?, ?, ?, 0 FROM participant WHERE label = 'Worker'`, h.now+600, h.now, h.now)
+	handler := h.newHandler()
+	request := &wire.OperatorDeleteStore{Store: h.workspace}
+
+	_, err := handler.Operator(h.ctx, request, time.Unix(h.now, 0))
+
+	if err == nil || err.Error() != storeHasRunningWork || !handler.storeExists(h.workspace) {
+		t.Fatalf("deletion with a running worker: %v, want %q and the store kept", err, storeHasRunningWork)
+	}
+	h.writeStore(`UPDATE assignment SET state = 'cancelled'`)
+	mustOperator(t, handler, request, h.now)
+	if handler.storeExists(h.workspace) {
+		t.Error("the store still exists after the worker stopped")
+	}
+}

@@ -114,12 +114,14 @@ Agentcy keeps one store for each repository. A store is one SQLite file in `~/.a
 agentcy stores
 ```
 
-The command prints one row for each store, the most recently active first: its key, its project folder, the number of conversations, and the time of the last activity in local time. The key is the file name of the store without `.sqlite3`. The folder is the one of the newest conversation whose folder still exists, or the newest recorded folder when none exists, with your home directory shown as `~`. A store whose conversations have no folder shows `no folder`.
+The command prints one row for each store, the most recently active first: its key, its project folder, the number of conversations, the number of active (not closed) ones, and the time of the last activity in local time. `ACTIVE` shows `?` when an older core runs. The key is the file name of the store without `.sqlite3`. The folder is the one of the newest conversation whose folder still exists, or the newest recorded folder when none exists, with your home directory shown as `~`. A store whose conversations have no folder shows `no folder`.
 
 ```text
-KEY                                                               FOLDER         CHATS  LAST ACTIVITY
-50d858e0985ecc7f60418aaf0cc5ab587f42c2570a884095a9e8ccacd0f6545c  ~/dev/agentcy  12     2026-12-03 09:30
+KEY                                                               FOLDER         CHATS  ACTIVE  LAST ACTIVITY
+50d858e0985ecc7f60418aaf0cc5ab587f42c2570a884095a9e8ccacd0f6545c  ~/dev/agentcy  12     2       2026-12-03 09:30
 ```
+
+To delete a store, use the workplace list of the [terminal UI](terminal-ui.md#switch-workplaces).
 
 Each conversation stores its project folder when it is created. A conversation with no folder cannot launch workers. `list_closed_conversations` and `read_closed_conversation` can show the closed conversations of all folders, each with its folder. Over the HTTP bridge, they show only the closed conversations of the bridge's own folder. [Tools](tools.md)
 

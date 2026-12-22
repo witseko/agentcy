@@ -254,6 +254,12 @@ func (request *OperatorStores) schema() requestSchema {
 	return requestSchema{title: "ListStores", fields: withAction(operatorFields(&request.OperatorHeader), request.Action())}
 }
 
+func (request *OperatorDeleteStore) schema() requestSchema {
+	return requestSchema{title: "DeleteStore", fields: withAction(operatorFields(&request.OperatorHeader), request.Action(),
+		&textField{"store", &request.Store, checkWorkspace},
+	)}
+}
+
 func (request *OperatorStation) schema() requestSchema {
 	return requestSchema{title: "StationStatus", fields: withAction(operatorFields(&request.OperatorHeader), request.Action())}
 }

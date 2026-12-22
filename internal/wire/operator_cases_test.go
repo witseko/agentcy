@@ -100,7 +100,7 @@ func TestDecodeIncomingAcceptsEveryOperatorExample(t *testing.T) {
 
 // additiveOperatorActions are the operator actions that only the Go core knows. The v1
 // examples leave them out; protocol/README.md describes them.
-var additiveOperatorActions = []string{"operator_info", "operator_stores", "operator_station", "operator_set_goal"}
+var additiveOperatorActions = []string{"operator_info", "operator_stores", "operator_delete_store", "operator_station", "operator_set_goal"}
 
 func TestOperatorInfoValidationAndCheckOrder(t *testing.T) {
 	raw := `{"version":1,"key":"` + operatorCaseKey + `","action":"operator_info"}`
@@ -148,6 +148,20 @@ func TestOperatorStoresTakesOnlyTheKey(t *testing.T) {
 	}
 	if _, err := DecodeIncoming([]byte(`{"version":1,"action":"operator_stores"}`)); !errors.Is(err, ErrOperatorKeyRejected) {
 		t.Errorf("operator_stores without a key: got %v, want ErrOperatorKeyRejected", err)
+	}
+}
+
+func TestOperatorDeleteStoreNeedsAStoreKey(t *testing.T) {
+	prefix := `{"version":1,"key":"` + operatorCaseKey + `","action":"operator_delete_store"`
+	valid := prefix + `,"store":"` + strings.Repeat("a", 64) + `"}`
+	incoming, err := DecodeIncoming([]byte(valid))
+	if err != nil || Encode(incoming.Operator).Compact() != valid {
+		t.Fatalf("operator_delete_store decoded %+v, error %v", incoming, err)
+	}
+	for _, suffix := range []string{`}`, `,"store":"../token_ledger"}`, `,"store":"` + strings.Repeat("A", 64) + `"}`} {
+		if _, err := DecodeIncoming([]byte(prefix + suffix)); err == nil || errors.Is(err, ErrOperatorKeyRejected) {
+			t.Errorf("%s: got %v, want a validation error", suffix, err)
+		}
 	}
 }
 

@@ -785,3 +785,19 @@ func TestFileRequestsWakeNoRoom(t *testing.T) {
 		t.Errorf("read_file outcome wakes %+v %+v", outcome.Notify, outcome.Added)
 	}
 }
+
+func TestDeleteStoreRemovesItsSharedFiles(t *testing.T) {
+	room := newFileRoom(t, false)
+	room.shareAndPost()
+	if len(room.storedBlobs()) == 0 {
+		t.Fatal("no stored file to delete")
+	}
+
+	if _, problem := room.operator(&wire.OperatorDeleteStore{Store: testWorkspace}); problem != "" {
+		t.Fatal(problem)
+	}
+
+	if blobs := room.storedBlobs(); len(blobs) != 0 {
+		t.Errorf("stored files left: %v", blobs)
+	}
+}

@@ -402,14 +402,15 @@ func TestDirectoryDecodesFromAStringANullOrNothing(t *testing.T) {
 
 func TestStoresSendsOnlyTheEnvelopeAndReadsNullFolders(t *testing.T) {
 	core := startFakeCore(t, func(map[string]any) string {
-		return `{"result": {"stores": [{"key": "a", "directory": "/work", "conversations": 2, "last_activity": 5},` +
+		return `{"result": {"stores": [{"key": "a", "directory": "/work", "conversations": 2, "open": 1, "last_activity": 5},` +
 			` {"key": "b", "directory": null, "conversations": 0, "last_activity": null}]}}`
 	})
 	client := NewClient(core.home)
 
 	listed, err := client.Stores()
 
-	if err != nil || len(listed.Stores) != 2 || listed.Stores[0].Directory != "/work" || listed.Stores[1].Directory != "" {
+	if err != nil || len(listed.Stores) != 2 || listed.Stores[0].Directory != "/work" || listed.Stores[1].Directory != "" ||
+		listed.Stores[0].Open == nil || *listed.Stores[0].Open != 1 || listed.Stores[1].Open != nil {
 		t.Fatalf("Stores() = %+v, %v", listed, err)
 	}
 	want := map[string]any{"version": 1.0, "key": "first-key", "action": "operator_stores"}
@@ -462,5 +463,16 @@ func TestStatusDecodesTeamAndMemberGoals(t *testing.T) {
 	worker := view.Status.Members["Worker"]
 	if view.Status.Goal != "Ship it" || view.Status.GoalState != "active" || worker.Goal != "Fix retries" || worker.GoalState != "dropped" {
 		t.Fatalf("status = %+v", view.Status)
+	}
+}
+
+func TestDeleteStoreSendsTheStoreKey(t *testing.T) {
+	core := startFakeCore(t, func(map[string]any) string { return `{"result": {"deleted": true}}` })
+
+	err := NewClient(core.home).DeleteStore(DeleteStoreRequest{Store: "abc"})
+
+	want := map[string]any{"version": 1.0, "key": "first-key", "action": "operator_delete_store", "store": "abc"}
+	if got := core.recorded(); err != nil || len(got) != 1 || !reflect.DeepEqual(got[0], want) {
+		t.Fatalf("requests = %v, error %v, want [%v]", got, err, want)
 	}
 }

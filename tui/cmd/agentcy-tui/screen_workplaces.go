@@ -26,6 +26,8 @@ const (
 	workplacesKey = "ctrl+w"
 	// workplacesCrumb is the first part of the top bar breadcrumb. A click opens the screen.
 	workplacesCrumb = "Workplaces"
+	// oldCoreDelete tells the human that the running core cannot delete a store.
+	oldCoreDelete = "The running core is too old to delete workplaces. Stop it with c and run agentcy ui again."
 )
 
 // workplacesState holds the workplace screen.
@@ -37,6 +39,9 @@ type workplacesState struct {
 	returnTo screen
 	// openWhenEmpty opens the screen once if the first chat list of the start folder is empty.
 	openWhenEmpty bool
+	// deleting is the workplace whose deletion waits for a confirmation, or nil. It is a
+	// copy, so a list refresh cannot change what the human confirms.
+	deleting *Workplace
 }
 
 // Messages of the workplace screen.
@@ -49,6 +54,11 @@ type (
 	workplaceCheckedMsg struct {
 		workplace Workplace
 		newChat   bool
+		err       error
+	}
+	// workplaceDeletedMsg reports the deletion of a workplace.
+	workplaceDeletedMsg struct {
+		workplace Workplace
 		err       error
 	}
 )
@@ -161,6 +171,9 @@ func clampIndex(index int, count int) int {
 
 // workplacesKey handles a key on the workplace screen.
 func (m model) workplacesKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if m.deletingWorkplace() {
+		return m.deleteWorkplaceKey(msg)
+	}
 	switch msg.String() {
 	case "up", "k":
 		m.moveWorkplaceSelection(-1)
@@ -170,6 +183,10 @@ func (m model) workplacesKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.chooseWorkplace(false)
 	case "n":
 		return m.chooseWorkplace(true)
+	case "d":
+		if item, found := m.selectedWorkplace(); found {
+			m.workplaces.deleting = &item
+		}
 	case "w", "esc", workplacesKey:
 		return m.closeWorkplaces()
 	case "c":
@@ -228,6 +245,74 @@ func (m model) onWorkplaceChecked(msg workplaceCheckedMsg) (tea.Model, tea.Cmd) 
 	return next, tea.Batch(command, m.loadList())
 }
 
+// deletingWorkplace reports whether the delete confirmation shows.
+func (m model) deletingWorkplace() bool {
+	return m.screen == screenWorkplaces && m.workplaces.deleting != nil
+}
+
+// deleteWorkplaceKey handles a key while the delete confirmation shows. Only y deletes:
+// enter opens a workplace on this screen, so a habitual enter must not delete one.
+func (m model) deleteWorkplaceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc", "n":
+		m.workplaces.deleting = nil
+	case "y":
+		item := *m.workplaces.deleting
+		m.workplaces.deleting = nil
+		return m.inform("Deleting " + workplaceName(item) + "."), m.deleteWorkplace(item)
+	}
+	return m, nil
+}
+
+// deleteWorkplace asks the core to delete the store of a workplace.
+func (m model) deleteWorkplace(item Workplace) tea.Cmd {
+	client := m.client
+	return func() tea.Msg {
+		return workplaceDeletedMsg{workplace: item, err: client.DeleteStore(DeleteStoreRequest{Store: item.Key})}
+	}
+}
+
+// onWorkplaceDeleted reports the deletion and reloads what the UI shows. The open chat
+// may belong to the deleted workplace, also when its folder is another worktree, so the
+// UI leaves it.
+func (m model) onWorkplaceDeleted(msg workplaceDeletedMsg) (tea.Model, tea.Cmd) {
+	if msg.err != nil {
+		var coreErr *CoreError
+		if errors.As(msg.err, &coreErr) && coreErr.Message == invalidArgumentsError {
+			return m.showError(oldCoreDelete), nil
+		}
+		return m.showError(msg.err.Error()), m.loadWorkplaces()
+	}
+	m.list = listState{}
+	m.chat = chatState{}
+	m.search = newSearch()
+	m.inviteWindow = inviteState{}
+	m.workplaces.returnTo = screenHome
+	if m.screen == screenChat || m.screen == screenSearch {
+		m.screen = screenHome
+	}
+	m.resizeInputs()
+	return m.showSuccess("Deleted " + workplaceName(msg.workplace) + "."), tea.Batch(m.loadWorkplaces(), m.loadList())
+}
+
+// drawDeleteWorkplace places the delete confirmation in the middle of the body.
+func (m model) drawDeleteWorkplace(body []string) []string {
+	item := *m.workplaces.deleting
+	width := popupWidth(m.width, popupMaxWidth)
+	var lines []string
+	if item.Open != nil && *item.Open > 0 {
+		lines = append(lines, warnStyle.Render(countOf(*item.Open, "active chat")+" will end."))
+	}
+	description := "This permanently deletes " + countOf(item.Conversations, "chat") +
+		" with all messages and shared files. You cannot undo it. The project folder stays as it is."
+	for _, line := range wrapLines(description, width-4, "") {
+		lines = append(lines, textStyle.Render(line))
+	}
+	lines = append(lines, "", dimStyle.Render(folderLabel(item.Directory, m.home, width-4)), "", keyHints(hintPairs(m.workplacesHelp())...))
+	box := framedBox(" Delete "+workplaceName(item)+"? ", errorStyle, lines, width)
+	return overlay(body, box, max((len(body)-len(box))/2, 0), max((m.width-width)/2, 0), m.width)
+}
+
 // visibleWorkplaces returns how many workplaces fit under the header.
 func visibleWorkplaces(height int) int {
 	return max((height-workplaceHeaderRows)/workplaceRows, 1)
@@ -263,7 +348,7 @@ func (m model) workplacesView(width int, height int) []string {
 	if m.workplaces.loaded {
 		title = fmt.Sprintf("WORKPLACES (%d)", len(m.workplaces.items))
 	}
-	hint := ansi.Truncate("⏎ show its chats · n new chat in it · w back", max(width-3, 10), "…")
+	hint := ansi.Truncate("⏎ show its chats · n new chat in it · d delete · w back", max(width-3, 10), "…")
 	lines := []string{" " + headStyle.Render(title), "   " + dimStyle.Render(hint), rule(width)}
 	switch {
 	case !m.workplaces.loaded:
@@ -287,25 +372,49 @@ func (m model) workplacesView(width int, height int) []string {
 	return lines
 }
 
-// workplaceLines draws a workplace as its folder name, chat count and activity, and path.
-func workplaceLines(item Workplace, home string, width int, now time.Time) []string {
-	name := filepath.Base(item.Directory)
+// workplaceName returns the folder name of a workplace, or its key when it has no folder.
+func workplaceName(item Workplace) string {
 	if item.Directory == "" {
-		name = item.Key
+		return cleanLine(item.Key)
 	}
-	chats := "chats"
-	if item.Conversations == 1 {
-		chats = "chat"
+	return cleanLine(filepath.Base(item.Directory))
+}
+
+// countOf returns a count with its noun, in the plural unless the count is 1.
+func countOf(count int, noun string) string {
+	if count == 1 {
+		return "1 " + noun
 	}
+	return fmt.Sprintf("%d %ss", count, noun)
+}
+
+// activeLabel starts the detail row with the number of active chats, marked with the same
+// green dot as an active chat in the chat list. An older core does not tell the number.
+func activeLabel(open *int) string {
+	switch {
+	case open == nil:
+		return ""
+	case *open == 0:
+		return dimStyle.Render("no active · ")
+	}
+	return okStyle.Render(fmt.Sprintf("● %d active", *open)) + dimStyle.Render(" · ")
+}
+
+// workplaceLines draws a workplace as its folder name, chat counts and activity, and path.
+func workplaceLines(item Workplace, home string, width int, now time.Time) []string {
+	detail := dimStyle.Render(fmt.Sprintf("%s · last activity %s", countOf(item.Conversations, "chat"), age(item.LastActivity, now)))
 	return []string{
-		brightStyle.Render(ansi.Truncate(cleanLine(name), max(width-3, 10), "…")),
-		dimStyle.Render(fmt.Sprintf("%d %s · last activity %s", item.Conversations, chats, age(item.LastActivity, now))),
+		brightStyle.Render(ansi.Truncate(workplaceName(item), max(width-3, 10), "…")),
+		ansi.Truncate(activeLabel(item.Open)+detail, max(width-3, 10), "…"),
 		dimStyle.Render(folderLabel(item.Directory, home, max(width-3, 10))),
 	}
 }
 
 // workplacesHelp returns the key hints for the bottom bar on the workplace screen.
 func (m model) workplacesHelp() []hint {
-	return []hint{{"↑↓", "choose"}, {"⏎", "open"}, {"n", "new chat"}, {"w", "back"}, {"c", "cores"}, {"s", "station"},
+	if m.workplaces.deleting != nil {
+		return []hint{{"y", "delete forever"}, {"esc", "cancel"}}
+	}
+	return []hint{{"↑↓", "choose"}, {"⏎", "open"}, {"n", "new chat"}, {"d", "delete"}, {"w", "back"}, {"c", "cores"}, {"s", "station"},
 		{"ctrl+o", m.mouseHint()}, {"q", "quit"}}
 }

@@ -27,7 +27,9 @@ type storeEntry struct {
 	Key           string  `json:"key"`
 	Directory     *string `json:"directory"`
 	Conversations int64   `json:"conversations"`
-	LastActivity  *int64  `json:"last_activity"`
+	// Open counts the active conversations; nil when an older core runs.
+	Open         *int64 `json:"open"`
+	LastActivity *int64 `json:"last_activity"`
 }
 
 // storeList is the operator_stores result, the most recently active store first.
@@ -73,12 +75,20 @@ func printStores(ctx context.Context, client operatorCaller, home string, output
 		return err
 	}
 	table := tabwriter.NewWriter(output, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(table, "KEY\tFOLDER\tCHATS\tLAST ACTIVITY")
+	fmt.Fprintln(table, "KEY\tFOLDER\tCHATS\tACTIVE\tLAST ACTIVITY")
 	for _, entry := range listed.Stores {
-		fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", entry.Key, storeFolder(entry.Directory, home),
-			strconv.FormatInt(entry.Conversations, 10), storeActivity(entry.LastActivity))
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", entry.Key, storeFolder(entry.Directory, home),
+			strconv.FormatInt(entry.Conversations, 10), openCount(entry.Open), storeActivity(entry.LastActivity))
 	}
 	return table.Flush()
+}
+
+// openCount shows the number of active conversations, or "?" when the core does not tell.
+func openCount(open *int64) string {
+	if open == nil {
+		return "?"
+	}
+	return strconv.FormatInt(*open, 10)
 }
 
 // storeFolder shows a project folder with the home directory as "~", or "no folder".

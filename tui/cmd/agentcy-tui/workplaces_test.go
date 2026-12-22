@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/charmbracelet/x/ansi"
 )
 
 // workplacesFake returns an operator with two workplaces in real folders and no chats.
@@ -201,5 +203,62 @@ func TestRefreshKeepsTheSelectionOnTheSameStore(t *testing.T) {
 
 	if item, _ := m.selectedWorkplace(); item.Key != "b" {
 		t.Fatalf("selected store %q after reorder, want b", item.Key)
+	}
+}
+
+func TestWorkplacesShowWhichHaveActiveChats(t *testing.T) {
+	fake, _, _ := workplacesFake(t)
+	active, none := 2, 0
+	fake.stores.Stores[0].Open, fake.stores.Stores[1].Open = &active, &none
+
+	view := ansi.Strip(started(t, fake, "/start", 120).View().Content)
+
+	for _, want := range []string{"● 2 active · 3 chats", "no active · 1 chat ·"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("view lacks %q:\n%s", want, view)
+		}
+	}
+}
+
+func TestDeletingAWorkplaceNeedsY(t *testing.T) {
+	fake, _, _ := workplacesFake(t)
+	active := 2
+	fake.stores.Stores[0].Open = &active
+	m := started(t, fake, "/start", 120)
+
+	m = pressDriven(t, m, "d")
+	view := ansi.Strip(m.View().Content)
+	for _, want := range []string{"Delete alpha?", "2 active chats will end.", "permanently deletes 3 chats"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("confirmation lacks %q:\n%s", want, view)
+		}
+	}
+	m = pressDriven(t, m, "enter")
+	if len(fake.storeDeletes) != 0 || !m.deletingWorkplace() {
+		t.Fatalf("enter deleted %v, want the confirmation to stay", fake.storeDeletes)
+	}
+	m = pressDriven(t, m, "esc")
+	if m.deletingWorkplace() || m.screen != screenWorkplaces {
+		t.Fatal("esc did not only cancel the confirmation")
+	}
+
+	m = pressDriven(t, m, "d")
+	m = pressDriven(t, m, "y")
+
+	if len(fake.storeDeletes) != 1 || fake.storeDeletes[0] != "a" || m.popup.kind != popupSuccess {
+		t.Fatalf("deleted %v popup %v, want workplace a deleted", fake.storeDeletes, m.popup)
+	}
+}
+
+func TestARefusedWorkplaceDeletionShowsTheError(t *testing.T) {
+	fake, _, _ := workplacesFake(t)
+	fake.deleteErr = &CoreError{Message: "A launched worker is still running"}
+	m := started(t, fake, "/start", 120)
+
+	m = pressDriven(t, m, "d")
+	m = pressDriven(t, m, "y")
+
+	if m.popup.kind != popupError || !strings.Contains(m.popup.text, "still running") {
+		t.Fatalf("popup %+v, want the core's error", m.popup)
 	}
 }

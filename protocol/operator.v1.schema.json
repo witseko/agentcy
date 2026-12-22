@@ -3319,7 +3319,7 @@
     },
     "ListStores": {
       "additionalProperties": false,
-      "description": "List every store with its project folder, number of conversations, and last activity.",
+      "description": "List every store with its project folder, number of conversations, number of open conversations, and last activity.",
       "properties": {
         "version": {
           "const": 1,
@@ -3364,9 +3364,60 @@
       "title": "StoreList",
       "type": "object"
     },
+    "DeleteStore": {
+      "additionalProperties": false,
+      "description": "Permanently delete one store with its conversations and shared files. Refused while a launched worker runs.",
+      "properties": {
+        "version": {
+          "const": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "key": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Key",
+          "type": "string"
+        },
+        "action": {
+          "const": "operator_delete_store",
+          "title": "Action",
+          "type": "string"
+        },
+        "store": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Store",
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "key",
+        "action",
+        "store"
+      ],
+      "title": "DeleteStore",
+      "type": "object"
+    },
+    "DeletedStore": {
+      "additionalProperties": false,
+      "description": "Confirm that the store is deleted.",
+      "properties": {
+        "deleted": {
+          "const": true,
+          "title": "Deleted",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "deleted"
+      ],
+      "title": "DeletedStore",
+      "type": "object"
+    },
     "StoreSummary": {
       "additionalProperties": false,
-      "description": "Summarize one store: its key, the project folder of its newest conversation that has one, its number of conversations, and the time of its newest message or conversation.",
+      "description": "Summarize one store: its key, the project folder of its newest conversation that has one, its number of conversations, how many of them are open, and the time of its newest message or conversation.",
       "properties": {
         "key": {
           "title": "Key",
@@ -3387,6 +3438,10 @@
           "title": "Conversations",
           "type": "integer"
         },
+        "open": {
+          "title": "Open",
+          "type": "integer"
+        },
         "last_activity": {
           "anyOf": [
             {
@@ -3403,6 +3458,7 @@
         "key",
         "directory",
         "conversations",
+        "open",
         "last_activity"
       ],
       "title": "StoreSummary",
@@ -4027,6 +4083,9 @@
     },
     {
       "$ref": "#/$defs/ListStores"
+    },
+    {
+      "$ref": "#/$defs/DeleteStore"
     },
     {
       "$ref": "#/$defs/StationStatus"

@@ -118,7 +118,18 @@ func (handler *Handler) openStore(ctx context.Context, workspace string) (*store
 		handler.logger.Printf(unsupportedStoreHelp, store.ErrUnsupportedVersion, workspace, store.SchemaVersion)
 		return nil, reject(store.ErrUnsupportedVersion.Error())
 	}
-	return workspaceStore, err
+	return workspaceStore, storeError(err)
+}
+
+// deletedStoreError is what a chat with a token of a deleted store gets.
+const deletedStoreError = "The user deleted this workplace with all of its conversations"
+
+// storeError turns the error of a deleted store into the client's message.
+func storeError(err error) error {
+	if errors.Is(err, store.ErrStoreDeleted) {
+		return reject(deletedStoreError)
+	}
+	return err
 }
 
 type workspaceContextKey struct{}
@@ -152,7 +163,7 @@ func (handler *Handler) writeResult(ctx context.Context, workspace string, work 
 		return workErr
 	})
 	if err != nil {
-		return wire.Value{}, err
+		return wire.Value{}, storeError(err)
 	}
 	rooms.publish()
 	if err := syncs.flush(ctx, handler.book); err != nil {
@@ -178,7 +189,7 @@ func (handler *Handler) readResult(ctx context.Context, workspace string, work f
 	if err == nil {
 		rooms.publish()
 	}
-	return result, err
+	return result, storeError(err)
 }
 
 // OpenWait authenticates the token of a waiting read and returns its room and sealed

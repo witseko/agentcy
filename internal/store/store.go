@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	// Registers the CGO-free "sqlite" driver.
@@ -23,6 +24,8 @@ type Store struct {
 	// writeMutex lets one Write at a time into the database (port plan fix L9; it
 	// replaces the 64 lock stripes that Python shares between all workspaces).
 	writeMutex sync.Mutex
+	// deleted is set once Registry.Delete removes the file.
+	deleted atomic.Bool
 }
 
 // Path returns the file of the database.
@@ -37,6 +40,9 @@ func (store *Store) Path() string {
 func (store *Store) Write(ctx context.Context, work func(*sql.Tx) error) error {
 	store.writeMutex.Lock()
 	defer store.writeMutex.Unlock()
+	if store.deleted.Load() {
+		return ErrStoreDeleted
+	}
 	return runTransaction(ctx, store.write, work, true)
 }
 
@@ -44,7 +50,11 @@ func (store *Store) Write(ctx context.Context, work func(*sql.Tx) error) error {
 // and never blocks writers. The transaction is always rolled back, so writes made by
 // work are discarded.
 func (store *Store) Read(ctx context.Context, work func(*sql.Tx) error) error {
-	return runTransaction(ctx, store.read, work, false)
+	err := runTransaction(ctx, store.read, work, false)
+	if err != nil && store.deleted.Load() {
+		return ErrStoreDeleted
+	}
+	return err
 }
 
 // runTransaction begins a transaction on pool, runs work and then commits (when commit

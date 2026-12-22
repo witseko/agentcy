@@ -126,11 +126,14 @@ A chat's title is the first line of its brief. To give it another title, select 
 
 ## Switch workplaces
 
-A workplace is one store of the core: the chats of one project folder. Press `ctrl+w` on any screen, also while you type a message, to show the workplace list in the center. You can also press `w` in the chat list, or click **Workplaces** at the start of the path in the top bar. In the message line and the search field, `ctrl+w` no longer deletes a word: use `alt+backspace`. The new chat form and the close dialog keep `ctrl+w` for word delete. Each entry shows the folder name, the number of chats, the time since the last activity, and the folder path.
+A workplace is one store of the core: the chats of one project folder. Press `ctrl+w` on any screen, also while you type a message, to show the workplace list in the center. You can also press `w` in the chat list, or click **Workplaces** at the start of the path in the top bar. In the message line and the search field, `ctrl+w` no longer deletes a word: use `alt+backspace`. The new chat form and the close dialog keep `ctrl+w` for word delete. Each entry shows the folder name, the number of active chats, the number of all chats, the time since the last activity, and the folder path. A green dot marks a workplace with active chats. A chat is active until it is closed, so a paused chat counts too.
 
 - `⏎` or a click shows the chats of the selected workplace. The UI then works in that folder, so a new chat starts there.
 - `n` opens the new chat form in the selected workplace.
+- `d` deletes the selected workplace after you confirm with `y`. This permanently deletes all of its chats, messages, and shared files. You cannot undo it. The project folder stays as it is.
 - `ctrl+w`, `w` or `esc` returns to the chat or the chat list you came from.
+
+Active chats of a deleted workplace end, and their agents get an error that says so. The core refuses the deletion while a worker that it launched still runs: close that chat first. The token ledger keeps its token counts, which hold no message text. After a deletion the UI shows the chat list instead of the chat that was open.
 
 A workplace whose folder is gone cannot open. Its chats still show among the chats of all folders.
 

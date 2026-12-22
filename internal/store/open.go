@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -25,13 +26,19 @@ type Registry struct {
 	dataDir string
 	mutex   sync.Mutex
 	byPath  map[string]*Store
+	// deleted holds the paths of deleted stores that must not be created again by a
+	// request with an old credential. mutex guards it.
+	deleted map[string]bool
 	flight  singleflight.Group
+	// openGate is held for reading while a database file opens and for writing while
+	// Delete removes one, so no open sees a half removed store.
+	openGate sync.RWMutex
 }
 
 // NewRegistry returns an empty registry for dataDir, the directory that paths.DataDir
 // returns.
 func NewRegistry(dataDir string) *Registry {
-	return &Registry{dataDir: dataDir, byPath: map[string]*Store{}}
+	return &Registry{dataDir: dataDir, byPath: map[string]*Store{}, deleted: map[string]bool{}}
 }
 
 // DataDir returns the data directory of the registry.
@@ -61,7 +68,7 @@ var ledgerSpec = schemaSpec{
 // <dataDir>/stores/<key>.sqlite3, creating the private stores directory and the file at
 // SchemaVersion when they are missing and migrating the file when it is at version 19
 // through 25; later calls return the same *Store. A store at any other version is refused with
-// ErrUnsupportedVersion.
+// ErrUnsupportedVersion, and a deleted store with ErrStoreDeleted until AllowCreate.
 func (registry *Registry) Open(ctx context.Context, key string) (*Store, error) {
 	if !workspaceKeyPattern.MatchString(key) {
 		return nil, ErrInvalidWorkspaceKey
@@ -111,8 +118,13 @@ func (registry *Registry) cachedOpenSpec(ctx context.Context, path string, spec 
 		return store, nil
 	}
 	value, err, _ := registry.flight.Do(path, func() (any, error) {
+		registry.openGate.RLock()
+		defer registry.openGate.RUnlock()
 		if store, found := registry.cached(path); found {
 			return store, nil
+		}
+		if registry.isDeleted(path) {
+			return nil, ErrStoreDeleted
 		}
 		opened, err := openDatabase(ctx, path, spec)
 		if err != nil {
@@ -131,6 +143,77 @@ func (registry *Registry) cachedOpenSpec(ctx context.Context, path string, spec 
 		return nil, err
 	}
 	return value.(*Store), nil
+}
+
+// isDeleted reports whether Delete removed the store of path.
+func (registry *Registry) isDeleted(path string) bool {
+	registry.mutex.Lock()
+	defer registry.mutex.Unlock()
+	return registry.deleted[path]
+}
+
+// AllowCreate lets Open create the store of a deleted workspace again. A request that
+// starts a new conversation calls it first.
+func (registry *Registry) AllowCreate(key string) {
+	registry.mutex.Lock()
+	defer registry.mutex.Unlock()
+	delete(registry.deleted, registry.storePath(key))
+}
+
+// Delete permanently removes the store of a workspace key. check reads the store first
+// and stops the deletion with an error. No write commits between check and the removal.
+// Later calls on the open store, and Open until AllowCreate, fail with ErrStoreDeleted.
+func (registry *Registry) Delete(ctx context.Context, key string, check func(*sql.Tx) error) error {
+	if !registry.Exists(key) {
+		return ErrStoreNotFound
+	}
+	store, err := registry.Open(ctx, key)
+	if err != nil {
+		return err
+	}
+	store.writeMutex.Lock()
+	defer store.writeMutex.Unlock()
+	if store.deleted.Load() {
+		return ErrStoreDeleted
+	}
+	if err := runTransaction(ctx, store.read, check, false); err != nil {
+		return err
+	}
+	// Taken after writeMutex: an open under the gate locks only its own new store.
+	registry.openGate.Lock()
+	defer registry.openGate.Unlock()
+	registry.setDeleted(store.path, true)
+	store.deleted.Store(true)
+	// The files go away in any case, so an error of the last checkpoint does not matter.
+	_ = store.close()
+	if err := removeDatabase(store.path); err != nil {
+		registry.setDeleted(store.path, false)
+		return err
+	}
+	return nil
+}
+
+// setDeleted drops the open store of path and records whether the path is deleted.
+func (registry *Registry) setDeleted(path string, deleted bool) {
+	registry.mutex.Lock()
+	defer registry.mutex.Unlock()
+	delete(registry.byPath, path)
+	if deleted {
+		registry.deleted[path] = true
+	} else {
+		delete(registry.deleted, path)
+	}
+}
+
+// removeDatabase deletes a database file and its journal files. The journals go first,
+// so an interrupted removal leaves no journal for a later database of the same name.
+func removeDatabase(path string) error {
+	for _, suffix := range []string{"-wal", "-shm", ""} {
+		if err := os.Remove(path + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
 }
 
 // Close closes every open store and empties the registry. Call it at shutdown, after

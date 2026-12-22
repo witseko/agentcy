@@ -56,12 +56,14 @@
         "key": "<workspace-2>",
         "directory": "<checkout>",
         "conversations": 1,
+        "open": 1,
         "last_activity": "<now>"
       },
       {
         "key": "<workspace-1>",
         "directory": null,
         "conversations": 0,
+        "open": 0,
         "last_activity": null
       }
     ]
@@ -72,5 +74,35 @@
 -> {"action": "operator_stores", "directory": "<checkout>", "key": "<operator-key>", "version": 1}
 <- {
   "error": "Invalid bridge arguments"
+}
+
+== 7. human deletes the store
+-> {"action": "operator_delete_store", "key": "<operator-key>", "store": "<workspace-2>", "version": 1}
+<- {
+  "result": {
+    "deleted": true
+  }
+}
+
+== 8. the store is gone
+-> {"action": "operator_delete_store", "key": "<operator-key>", "store": "<workspace-2>", "version": 1}
+<- {
+  "error": "Unknown workplace"
+}
+
+== 9. only the empty store is left
+-> {"action": "operator_stores", "key": "<operator-key>", "version": 1}
+<- {
+  "result": {
+    "stores": [
+      {
+        "key": "<workspace-1>",
+        "directory": null,
+        "conversations": 0,
+        "open": 0,
+        "last_activity": null
+      }
+    ]
+  }
 }
 
