@@ -208,6 +208,13 @@ type OperatorStores struct {
 	OperatorHeader
 }
 
+// OperatorDeleteStore permanently deletes one store with every conversation in it.
+type OperatorDeleteStore struct {
+	OperatorHeader
+	// Store is the store's key as operator_stores lists it.
+	Store string
+}
+
 // OperatorStation reads the station snapshot and the busiest processes.
 type OperatorStation struct {
 	OperatorHeader
@@ -293,6 +300,9 @@ func (*OperatorPlugins) Action() string { return "operator_plugins" }
 
 // Action returns "operator_stores".
 func (*OperatorStores) Action() string { return "operator_stores" }
+
+// Action returns "operator_delete_store".
+func (*OperatorDeleteStore) Action() string { return "operator_delete_store" }
 
 // Action returns "operator_station".
 func (*OperatorStation) Action() string { return "operator_station" }

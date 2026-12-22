@@ -82,6 +82,7 @@ func TestAllFoldersLists(t *testing.T) {
 
 // operator_stores lists each store with its folder, conversation count and last activity,
 // the most recently active first. It takes no directory.
+// operator_delete_store removes one of them.
 func TestOperatorStores(t *testing.T) {
 	s := newScenario(t)
 	other := plainWorkspace(t, s.normalizer, "<other-checkout>")
@@ -96,4 +97,12 @@ func TestOperatorStores(t *testing.T) {
 	s.member("a failed join in the other folder leaves an empty store", "join", fields{"workspace": other.workspace, "code": "AAAAAAAAAAAAAAAAAAAAAA"})
 	stores("one store with a folder and one empty store")
 	s.operator("operator_stores rejects a directory", "operator_stores", fields{})
+	remove := func(label string) {
+		request := s.operatorRequest("operator_delete_store", fields{"store": sha256Hex(resolvePath(t, s.directory))})
+		delete(request, "directory")
+		s.send(label, request)
+	}
+	remove("human deletes the store")
+	remove("the store is gone")
+	stores("only the empty store is left")
 }

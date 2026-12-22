@@ -319,6 +319,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onPlugins(msg), nil
 	case listMsg:
 		return m.onList(msg).openWorkplacesWhenEmpty(msg)
+	case workplaceDeletedMsg:
+		return m.onWorkplaceDeleted(msg)
 	case workplacesMsg:
 		return m.onWorkplaces(msg)
 	case workplaceCheckedMsg:
@@ -658,6 +660,9 @@ func (m model) View() tea.View {
 	}
 	if m.screen == screenChat && (m.chat.closing || m.chat.retiring != "") {
 		body = m.drawConfirm(body)
+	}
+	if m.deletingWorkplace() {
+		body = m.drawDeleteWorkplace(body)
 	}
 	if m.rename.open {
 		body = m.drawRename(body)

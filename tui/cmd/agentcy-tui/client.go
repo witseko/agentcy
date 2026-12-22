@@ -66,6 +66,7 @@ type Operator interface {
 	SetGoal(request SetGoalRequest) (GoalSet, error)
 	Search(request SearchRequest) (SearchResults, error)
 	Stores() (WorkplaceList, error)
+	DeleteStore(request DeleteStoreRequest) error
 	Station() (StationView, error)
 	File(request FileRequest) (SharedFileLocation, error)
 }
@@ -88,13 +89,20 @@ type (
 // StoresRequest asks the core for its stores. It takes no fields besides the envelope.
 type StoresRequest struct{}
 
+// DeleteStoreRequest permanently deletes the store with the key Store.
+type DeleteStoreRequest struct {
+	Store string `json:"store"`
+}
+
 // Workplace is one store of the core: the conversations of one project folder. Directory
 // is the project folder of its newest conversation that has one, or "" when none has.
 type Workplace struct {
 	Key           string `json:"key"`
 	Directory     string `json:"directory"`
 	Conversations int    `json:"conversations"`
-	LastActivity  *int64 `json:"last_activity"`
+	// Open counts the conversations that are not closed; nil when an older core runs.
+	Open         *int   `json:"open"`
+	LastActivity *int64 `json:"last_activity"`
 }
 
 // WorkplaceList holds the stores of the core, the most recently active first.
@@ -729,6 +737,14 @@ func (c *Client) Stores() (WorkplaceList, error) {
 	var result WorkplaceList
 	err := c.call("operator_stores", StoresRequest{}, &result)
 	return result, err
+}
+
+// DeleteStore permanently deletes one store with every conversation in it.
+func (c *Client) DeleteStore(request DeleteStoreRequest) error {
+	var result struct {
+		Deleted bool `json:"deleted"`
+	}
+	return c.call("operator_delete_store", request, &result)
 }
 
 // Info returns the running core daemon's version.

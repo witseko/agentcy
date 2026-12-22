@@ -65,6 +65,12 @@ var (
 	ErrUnsupportedLedgerVersion = errors.New("Unsupported token ledger database version")
 )
 
+// ErrStoreNotFound is returned when Delete names a workspace without a store.
+var ErrStoreNotFound = errors.New("workspace store not found")
+
+// ErrStoreDeleted is returned for a store that Delete removed, until AllowCreate.
+var ErrStoreDeleted = errors.New("workspace store was deleted")
+
 // ErrInvalidWorkspaceKey is returned for a key that is not 64 lowercase hex characters,
 // so that a key can never name a file outside the data directory.
 var ErrInvalidWorkspaceKey = errors.New("invalid workspace key")

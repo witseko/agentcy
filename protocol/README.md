@@ -109,9 +109,18 @@ the 17 v1 actions, and returns `{"version": "<release-version>"}`. An older core
 active store first. Each entry has `key` (the store's file name without `.sqlite3`), `directory`
 (the project folder of the newest conversation whose folder still exists, else the newest
 recorded folder, or `null` when none is recorded), `conversations` (the
-number of conversations), and `last_activity` (the Unix time of the newest message or
+number of conversations), `open` (the number of conversations that are not closed), and `last_activity` (the Unix time of the newest message or
 conversation, or `null` for an empty store). The core skips a store that it cannot open and logs
 it. `agentcy stores` prints this list.
+
+### Go core only: `operator_delete_store`
+
+`operator_delete_store` carries `version: 1`, `key`, and `store`, the store key from
+`operator_stores`. It takes no `directory`. It permanently deletes the store file and the shared
+files of its conversations, and returns `{"deleted": true}`. Waiting reads of the deleted
+conversations end with an error, and their session streams close. The core answers `Unknown
+workplace` when no such store exists, and refuses the deletion while a launched worker of the
+store is queued, starting, or running. The token ledger keeps its counts.
 
 # Station
 
@@ -217,7 +226,7 @@ Rules that the schema does not show, and that the cases cover:
 - `create` needs an invitee or `open_invite`, and `deadline_minutes` needs `sealed`.
 
 [operator.v1.cases.json](operator.v1.cases.json) holds the same kind of cases for the 25
-`operator_*` actions (all but `operator_info` and `operator_stores`), and `internal/wire/operator_cases_test.go` and
+`operator_*` actions (all but `operator_info`, `operator_stores` and `operator_delete_store`), and `internal/wire/operator_cases_test.go` and
 `internal/core/operatorkey_test.go` replay them against the Go validator and the core's key check. All cases use the key `fake-operator-key-0001` as the core's key. A
 case adds `error`, the string the core answers, when the core rejects the line. The order of the
 checks decides that string:

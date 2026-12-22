@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 
 	"github.com/witseko/agentcy/internal/fresh"
@@ -66,7 +67,8 @@ func (assignments *AssignmentStore) read(ctx context.Context, workspace string, 
 	return workspaceStore.Read(ctx, work)
 }
 
-// Pending reads the pending runs of one store, ordered by deadline.
+// Pending reads the pending runs of one store, ordered by deadline. A deleted store has
+// none, so the worker forgets the runs it remembers of it.
 func (assignments *AssignmentStore) Pending(ctx context.Context, workspace string) ([]fresh.Run, error) {
 	var runs []fresh.Run
 	err := assignments.read(ctx, workspace, func(tx *sql.Tx) error {
@@ -74,6 +76,9 @@ func (assignments *AssignmentStore) Pending(ctx context.Context, workspace strin
 		runs, err = pendingRuns(ctx, tx, workspace)
 		return err
 	})
+	if errors.Is(err, store.ErrStoreDeleted) {
+		return nil, nil
+	}
 	return runs, err
 }
 

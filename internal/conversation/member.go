@@ -44,6 +44,7 @@ func (handler *Handler) member(ctx context.Context, request wire.Request, worksp
 			}
 			typed.Directory = &directory
 		}
+		handler.stores.AllowCreate(workspace)
 		result, err := handler.writeResult(ctx, workspace, func(ctx context.Context, tx *sql.Tx) (wire.Value, error) {
 			return create(ctx, tx, typed, unix)
 		})

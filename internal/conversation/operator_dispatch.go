@@ -114,6 +114,7 @@ func (handler *Handler) operator(ctx context.Context, request wire.OperatorReque
 		if create.Directory, err = paths.RealPath(create.Directory, true); err != nil {
 			return core.Outcome{}, err
 		}
+		handler.stores.AllowCreate(workspace)
 	}
 	if !isCreate && !handler.storeExists(workspace) {
 		// Listing and searching must not create a store for a checkout that has none.
@@ -150,15 +151,18 @@ func (handler *Handler) operator(ctx context.Context, request wire.OperatorReque
 }
 
 // operatorWithoutCheckout answers the operator requests that name no checkout: the plugin
-// list and the store list. It reports whether it handled the request.
+// list, the store list and a store deletion. It reports whether it handled the request.
 func (handler *Handler) operatorWithoutCheckout(ctx context.Context, request wire.OperatorRequest) (core.Outcome, bool, error) {
-	switch request.(type) {
+	switch typed := request.(type) {
 	case *wire.OperatorPlugins:
 		result, err := handler.pluginNames()
 		return core.Outcome{Result: result}, true, err
 	case *wire.OperatorStores:
 		result, err := handler.listStores(ctx)
 		return core.Outcome{Result: result}, true, err
+	case *wire.OperatorDeleteStore:
+		outcome, err := handler.deleteStore(ctx, typed.Store)
+		return outcome, true, err
 	}
 	return core.Outcome{}, false, nil
 }

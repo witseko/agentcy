@@ -955,3 +955,38 @@ func TestVersion27StoreAddsSharedFileTable(t *testing.T) {
 		t.Error("a second row for the same blob was accepted")
 	}
 }
+
+func TestDeleteRemovesTheFilesAndBlocksTheKeyUntilAllowCreate(t *testing.T) {
+	ctx, dataDir, key := context.Background(), newDataDir(t), strings.Repeat("a", 64)
+	registry := newRegistry(t, dataDir)
+	opened, err := registry.Open(ctx, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accept := func(*sql.Tx) error { return nil }
+	refused := errors.New("refused")
+	if err := registry.Delete(ctx, key, func(*sql.Tx) error { return refused }); !errors.Is(err, refused) || !registry.Exists(key) {
+		t.Fatalf("a refused deletion: error %v, exists %v", err, registry.Exists(key))
+	}
+
+	if err := registry.Delete(ctx, key, accept); err != nil {
+		t.Fatal(err)
+	}
+
+	if left, _ := filepath.Glob(opened.Path() + "*"); len(left) != 0 {
+		t.Errorf("files left: %v", left)
+	}
+	if err := opened.Write(ctx, accept); !errors.Is(err, ErrStoreDeleted) {
+		t.Errorf("write on the deleted store: %v, want ErrStoreDeleted", err)
+	}
+	if _, err := registry.Open(ctx, key); !errors.Is(err, ErrStoreDeleted) || registry.Exists(key) {
+		t.Errorf("open after deletion: %v, want ErrStoreDeleted and no file", err)
+	}
+	if err := registry.Delete(ctx, key, accept); !errors.Is(err, ErrStoreNotFound) {
+		t.Errorf("second deletion: %v, want ErrStoreNotFound", err)
+	}
+	registry.AllowCreate(key)
+	if _, err := registry.Open(ctx, key); err != nil {
+		t.Errorf("open after AllowCreate: %v", err)
+	}
+}
