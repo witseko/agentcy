@@ -175,6 +175,16 @@ func TestApprovalHookWithoutABrokerLeavesTheDialogAlone(t *testing.T) {
 	}
 }
 
+func TestApprovalHookWithAnUnknownFlagLeavesTheDialogAlone(t *testing.T) {
+	status, output := runHookWithInput(t, `{"tool_name":"Bash"}`, "--providr", "claude")
+	if code := <-status; code != 0 {
+		t.Fatalf("hook exit %d", code)
+	}
+	if got := <-output; got != "" {
+		t.Fatalf("hook printed %q", got)
+	}
+}
+
 func TestClaudeCodeVersionFromAIAgent(t *testing.T) {
 	cases := map[string]string{"claude-code_2-1-335_agent": "2.1.335", "": "unknown", "other_1_x": "unknown"}
 	for agent, want := range cases {
@@ -238,6 +248,9 @@ func TestApprovalHookFallsBackWhenConnectedBrokerStalls(t *testing.T) {
 	if err := os.Chmod(files.Socket, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if hold := hookHold(dataDir, approval.ProviderClaude); hold <= 10*time.Second {
+		t.Fatalf("the hook waits %s, so it can end before the broker's ten-second hold", hold)
+	}
 	status, output := runHookWithInput(t, `{"tool_name":"Bash"}`, "--provider", "claude")
 	if err := listener.(*net.UnixListener).SetDeadline(time.Now().Add(2 * time.Second)); err != nil {
 		t.Fatal(err)
@@ -252,7 +265,7 @@ func TestApprovalHookFallsBackWhenConnectedBrokerStalls(t *testing.T) {
 		if code != 0 || <-output != "" {
 			t.Fatalf("stalled broker did not fall back, hook exit %d", code)
 		}
-	case <-time.After(12 * time.Second):
-		t.Fatal("stalled broker exceeded the configured ten-second hold")
+	case <-time.After(14 * time.Second):
+		t.Fatal("stalled broker exceeded the configured ten-second hold and its grace")
 	}
 }

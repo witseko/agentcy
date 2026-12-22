@@ -26,6 +26,10 @@ import (
 // running broker the hook prints nothing, and the desktop dialog decides alone.
 const hookConnectTimeout = time.Second
 
+// hookGrace is how much longer the hook waits than the broker holds a request. The broker
+// then ends an expired request itself and can tell expiry from an answer in the app.
+const hookGrace = 2 * time.Second
+
 // runApprovalHook handles permission requests from Claude Code and
 // Codex. It forwards the hook input to the local broker and prints the broker's
 // decision for the provider. Every failure prints nothing and exits 0, which leaves the
@@ -35,7 +39,7 @@ func runApprovalHook(arguments []string) int {
 	provider := flags.String("provider", "", "claude or codex")
 	event := flags.String("event", approval.EventPermission, "permission or post-tool")
 	if err := flags.Parse(arguments); err != nil {
-		return exitUsage
+		return 0
 	}
 	host, desktop := hookHost(*provider)
 	if !desktop || *event != approval.EventPermission {
@@ -85,9 +89,13 @@ func runApprovalHook(arguments []string) int {
 func hookHold(dataDir, provider string) time.Duration {
 	config, err := approval.LoadConfig(approval.PathsIn(dataDir).Config)
 	if err != nil {
-		return approval.MaxHold
+		return approval.MaxHold + hookGrace
 	}
-	return config.Hold(provider)
+	hold := config.Hold(provider)
+	if hold == 0 {
+		return 0
+	}
+	return hold + hookGrace
 }
 
 // dialApprovalSocket requires the same private directory as the broker and an

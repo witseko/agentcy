@@ -222,17 +222,20 @@ func TestChangingGrantInvalidatesOpenAndFutureOffers(t *testing.T) {
 	card := rig.card(1)
 	config.Slack.ApproverUserID = "U0REPLACED"
 	rig.click(card, ActionAllowOnce)
-	if record := rig.record(card); record.State != StatePending || !hook.pending() {
-		t.Fatalf("superseded grant settled the hook: %+v", record)
+	if reply := hook.reply(t); reply.Decision != DecisionNone {
+		t.Fatalf("superseded grant decided the request: %+v", reply)
 	}
+	hook.waitDone(t)
+	if record := rig.record(card); record.State != StateInterrupted {
+		t.Fatalf("state %s after the grant changed, want interrupted", record.State)
+	}
+	rig.waitCardText(card, "Slack approvals became unavailable")
 
 	config.Slack.ApproverUserID = testUser
 	next := rig.startHook(ProviderClaude, "session-b", "make test", true)
 	if reply := next.reply(t); reply.Decision != DecisionNone {
 		t.Fatalf("invalidated broker offered a decision: %+v", reply)
 	}
-	hook.connection.Close()
-	hook.waitDone(t)
 }
 
 func TestBrokerRequiresVerifiedHostPolicy(t *testing.T) {

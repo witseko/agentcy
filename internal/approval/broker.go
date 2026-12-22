@@ -78,9 +78,11 @@ type Broker struct {
 	live         map[string]chan struct{}
 	wake         chan struct{}
 	receipts     map[string]string
+	retries      map[string]cardRetry // Used only by the maintenance goroutine.
 	wait         sync.WaitGroup
 	grantMutex   sync.Mutex
 	grantChanged bool
+	grantLost    chan struct{} // Closed when grantChanged becomes true.
 }
 
 // BrokerPolicy supplies the current grant and validates a provider hook's provenance.
@@ -96,6 +98,7 @@ func NewBroker(store *Store, slack Notifier, config Config, channel, machine str
 	return &Broker{
 		store: store, slack: slack, config: config, channel: channel, machine: machine, now: now, policy: policy,
 		live: map[string]chan struct{}{}, wake: make(chan struct{}, 1), receipts: make(map[string]string),
+		retries: map[string]cardRetry{}, grantLost: make(chan struct{}),
 	}
 }
 
@@ -227,7 +230,8 @@ func (broker *Broker) publishCard(ctx, socketContext context.Context, record Rec
 	return broker.store.SetCard(postContext, record.ID, channel, ts)
 }
 
-// settle waits for a decision, closure, expiry, or loss of the broker or Slack connection.
+// settle waits for a decision, closure, expiry, or loss of the grant, the broker,
+// or the Slack connection.
 func (broker *Broker) settle(ctx, socketContext context.Context, connection net.Conn, reader *bufio.Reader, record Record, decided <-chan struct{}) {
 	lines := readHookAck(reader)
 	deadline := time.NewTimer(record.DeadlineAt.Sub(broker.now()))
@@ -247,6 +251,7 @@ func (broker *Broker) settle(ctx, socketContext context.Context, connection net.
 		state = StateExpired
 	case <-ctx.Done():
 	case <-socketContext.Done():
+	case <-broker.grantLost:
 	}
 	broker.finish(background, record.ID, state)
 	writeReply(connection, BrokerReply{Decision: DecisionNone})
@@ -370,7 +375,8 @@ func (broker *Broker) liveDecision(id string) chan struct{} {
 	return broker.live[id]
 }
 
-// currentGrant invalidates this broker's grants when the configuration changes.
+// currentGrant invalidates this broker's grants when the configuration changes or cannot
+// be read. That also releases every waiting hook, and it lasts until a restart.
 func (broker *Broker) currentGrant() bool {
 	broker.grantMutex.Lock()
 	defer broker.grantMutex.Unlock()
@@ -378,8 +384,17 @@ func (broker *Broker) currentGrant() bool {
 		return false
 	}
 	config, err := broker.policy.CurrentConfig()
-	broker.grantChanged = err != nil || !reflect.DeepEqual(config, broker.config)
-	return !broker.grantChanged
+	if err == nil && reflect.DeepEqual(config, broker.config) {
+		return true
+	}
+	broker.grantChanged = true
+	close(broker.grantLost)
+	if err != nil {
+		log.Printf("approvals: stopped offering requests, restart the broker: %v", err)
+	} else {
+		log.Printf("approvals: stopped offering requests, restart the broker: the configuration changed")
+	}
+	return false
 }
 
 // register marks a request as waiting in this process and returns the channel that a

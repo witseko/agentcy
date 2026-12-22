@@ -133,3 +133,55 @@ func TestFailedPublicationClearsRetainedCommand(t *testing.T) {
 			records[0].State == StateNotSent && records[0].Action.Command == ""
 	})
 }
+
+// closedCardRig returns a rig without background maintenance that holds one ended request
+// whose card still needs its final update, and a clock the test moves.
+func closedCardRig(t *testing.T) (*testRig, *time.Time) {
+	t.Helper()
+	rig := newRig(t, time.Minute)
+	hook := rig.startHook(ProviderClaude, "session", "make test", true)
+	card := rig.card(1)
+	waitFor(t, "first card sync", func() bool {
+		cards, err := rig.store.CardsToSync(rig.ctx)
+		return err == nil && len(cards) == 0
+	})
+	rig.stopMaintenance()
+	hook.connection.Close()
+	hook.waitDone(t)
+	rig.record(card)
+	now := time.Now()
+	rig.broker.now = func() time.Time { return now }
+	rig.slack.attempts = 0
+	return rig, &now
+}
+
+func TestRefusedCardUpdateIsNotRepeated(t *testing.T) {
+	rig, now := closedCardRig(t)
+	rig.slack.failUpdate = &SlackError{Method: "chat.update", Code: "message_not_found"}
+	for range 5 {
+		rig.broker.syncCards(context.Background())
+		*now = now.Add(time.Hour)
+	}
+	if rig.slack.attempts != 1 {
+		t.Fatalf("a deleted card was updated %d times, want 1", rig.slack.attempts)
+	}
+}
+
+func TestFailedCardUpdateBacksOff(t *testing.T) {
+	rig, now := closedCardRig(t)
+	rig.slack.failUpdate = errors.New("Slack unavailable")
+	for range 60 {
+		rig.broker.syncCards(context.Background())
+		*now = now.Add(time.Second)
+	}
+	if rig.slack.attempts < 3 || rig.slack.attempts > 8 {
+		t.Fatalf("%d attempts in one minute, want a growing delay", rig.slack.attempts)
+	}
+	rig.slack.failUpdate = nil
+	*now = now.Add(maxCardRetry)
+	rig.broker.syncCards(context.Background())
+	cards, err := rig.store.CardsToSync(context.Background())
+	if err != nil || len(cards) != 0 {
+		t.Fatalf("card still unsynchronized after recovery: %+v, %v", cards, err)
+	}
+}

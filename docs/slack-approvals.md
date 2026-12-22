@@ -13,7 +13,7 @@ Both apps run a synchronous `PermissionRequest` hook just before they ask for pe
 | You answer in the app first, interrupt the turn, or close the app | The app ends the hook process. The card says **Resolved in** the app, and its buttons stop working. |
 | A second click, a click from another Slack user, workspace or app, a copied card, or a click after the request ended | Nothing changes. |
 | The hook goes away after the decision left the broker | The card says **Outcome unknown**. |
-| The broker or Slack interaction connection is unavailable | The hook falls back to the app. A paused broker cannot extend the hook past its configured hold. |
+| The broker or Slack interaction connection is unavailable | The hook falls back to the app. A paused broker cannot extend the hook more than 2 seconds past its configured hold. |
 
 The two apps differ in one way:
 
@@ -91,7 +91,7 @@ Create the two files in `~/.agentcy/approvals/` (or `$AGENTCY_HOME/approvals/`).
 chmod 700 ~/.agentcy/approvals && chmod 600 ~/.agentcy/approvals/config.json ~/.agentcy/approvals/slack-tokens.json
 ```
 
-Only commands from enrolled `projects` folders are eligible. A change to the approval configuration invalidates the running broker's grants when it next checks them. Restart the broker to activate the new configuration. A Slack DM is kept under the workspace's retention policy.
+Only commands from enrolled `projects` folders are eligible. A change to the approval configuration invalidates the running broker's grants when it next checks them, and so does a configuration that the broker cannot read. The broker logs this and returns waiting prompts to their app. Restart the broker to activate the new configuration. A Slack DM is kept under the workspace's retention policy.
 
 Check the setup. The command uses the bot token and `bots.info` to verify the configured workspace and app. It verifies the Socket Mode app identity separately, then sends a test DM.
 
@@ -153,7 +153,7 @@ Codex hooks currently have no verified way to distinguish Desktop from the stand
 bin/agentcy approvals status
 ```
 
-It lists the last 20 requests with their state and delivery to the hook. The database is `~/.agentcy/approvals/approvals.sqlite3`. The broker clears failed offers on its next maintenance pass. It clears other closed commands 15 minutes after their original expiry. Card updates resume from SQLite when the broker restarts.
+It lists the last 20 requests with their state and delivery to the hook. The database is `~/.agentcy/approvals/approvals.sqlite3`. The broker clears failed offers on its next maintenance pass. It clears other closed commands 15 minutes after their original expiry. Card updates resume from SQLite when the broker restarts. The broker retries a failed update with a growing delay, up to one minute. It gives up on an update that Slack refuses for good, for example because you deleted the message.
 
 ## Security notes
 

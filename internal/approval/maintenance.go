@@ -10,6 +10,32 @@ import (
 const maintenanceInterval = time.Second
 const commandRetention = 15 * time.Minute
 
+// Backoff bounds of a card update that failed for a temporary reason.
+const (
+	firstCardRetry = 500 * time.Millisecond
+	maxCardRetry   = time.Minute
+)
+
+// cardRetry delays the next update of one card. It applies to one snapshot, so a new
+// state is always tried at once.
+type cardRetry struct {
+	snapshot cardSnapshot
+	delay    time.Duration
+	at       time.Time
+}
+
+// cardSnapshot is the part of a request that decides what its card shows.
+type cardSnapshot struct {
+	state          string
+	delivery       string
+	commandVisible bool
+}
+
+// snapshotOf returns the card snapshot of record.
+func snapshotOf(record Record) cardSnapshot {
+	return cardSnapshot{record.State, record.Delivery, record.Action.Command != ""}
+}
+
 // waitingCard returns a placeholder that cannot authorize anything if posting
 // succeeds without a usable API response.
 func waitingCard() Card {
@@ -97,21 +123,43 @@ func (broker *Broker) syncCards(ctx context.Context) time.Time {
 		if record.State == StatePending && (broker.liveDecision(record.ID) == nil || !broker.now().Before(record.DeadlineAt)) {
 			continue
 		}
-		if err := broker.syncCard(ctx, record); err != nil {
-			var limited *RateLimitError
-			if errors.As(err, &limited) {
-				return broker.now().Add(limited.RetryAfter)
-			}
-			log.Printf("approvals: cannot update card %s: %v", record.ID, err)
+		retry := broker.retries[record.ID]
+		if retry.snapshot == snapshotOf(record) && broker.now().Before(retry.at) {
+			continue
 		}
+		err := broker.syncCard(ctx, record)
+		var limited *RateLimitError
+		if errors.As(err, &limited) {
+			return broker.now().Add(limited.RetryAfter)
+		}
+		if err != nil {
+			log.Printf("approvals: cannot update card %s: %v", record.ID, err)
+			broker.delayCard(record)
+			continue
+		}
+		delete(broker.retries, record.ID)
 	}
 	return time.Time{}
 }
 
-// syncCard records which snapshot reached Slack so concurrent changes stay queued.
+// delayCard doubles the wait before the next try of the same card snapshot.
+func (broker *Broker) delayCard(record Record) {
+	retry := broker.retries[record.ID]
+	delay := firstCardRetry
+	if retry.snapshot == snapshotOf(record) {
+		delay = min(retry.delay*2, maxCardRetry)
+	}
+	broker.retries[record.ID] = cardRetry{snapshotOf(record), delay, broker.now().Add(delay)}
+}
+
+// syncCard records which snapshot reached Slack so concurrent changes stay queued. A
+// snapshot that Slack refuses for good counts as handled, so it is not sent again.
 func (broker *Broker) syncCard(ctx context.Context, record Record) error {
 	if err := broker.slack.UpdateCard(ctx, record.SlackChannel, record.SlackTS, RenderCard(record, broker.machine)); err != nil {
-		return err
+		if !permanentUpdateFailure(err) {
+			return err
+		}
+		log.Printf("approvals: giving up on card %s in state %s: %v", record.ID, record.State, err)
 	}
 	return broker.store.CardSynced(ctx, record)
 }

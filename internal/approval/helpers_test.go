@@ -27,6 +27,7 @@ type fakeSlack struct {
 	order      []string
 	cards      map[string]Card
 	updates    int
+	attempts   int
 	failUpdate error
 	failPost   error
 }
@@ -50,6 +51,7 @@ func (slack *fakeSlack) PostCard(_ context.Context, channel string, card Card) (
 func (slack *fakeSlack) UpdateCard(_ context.Context, _, ts string, card Card) error {
 	slack.mutex.Lock()
 	defer slack.mutex.Unlock()
+	slack.attempts++
 	if slack.failUpdate != nil {
 		return slack.failUpdate
 	}
@@ -112,6 +114,8 @@ type testRig struct {
 	ctx        context.Context
 	cancel     context.CancelFunc
 	disconnect context.CancelFunc
+	// stopMaintenance ends the background maintenance and waits for it.
+	stopMaintenance func()
 }
 
 // newRig returns a rig whose providers hold requests for hold.
@@ -145,12 +149,14 @@ func newRig(t *testing.T, hold time.Duration) *testRig {
 		VerifiedHost:  func(HookMessage) bool { return true },
 	})
 	done := make(chan struct{})
+	maintenance, stop := context.WithCancel(ctx)
 	go func() {
 		defer close(done)
-		broker.maintain(ctx)
+		broker.maintain(maintenance)
 	}()
-	t.Cleanup(func() { cancel(); <-done; store.Close() })
-	return &testRig{disconnect: disconnect, t: t, broker: broker, store: store, slack: slack, project: project, ctx: ctx, cancel: cancel}
+	stopMaintenance := func() { stop(); <-done }
+	t.Cleanup(func() { cancel(); stopMaintenance(); store.Close() })
+	return &testRig{stopMaintenance: stopMaintenance, disconnect: disconnect, t: t, broker: broker, store: store, slack: slack, project: project, ctx: ctx, cancel: cancel}
 }
 
 // testHook plays one provider hook process connected to the broker.

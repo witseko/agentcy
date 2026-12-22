@@ -107,6 +107,25 @@ func TestActionRejectsUnrepresentedBashScope(t *testing.T) {
 	}
 }
 
+func TestActionRejectsCaseVariantsOfTheCommandField(t *testing.T) {
+	for _, toolInput := range []string{
+		`{"command":"rm -rf x","COMMAND":"ls"}`,
+		`{"Command":"ls"}`,
+		`{"command":"ls","Description":"list"}`,
+	} {
+		input, err := json.Marshal(map[string]any{
+			"session_id": "session", "cwd": t.TempDir(), "hook_event_name": "PermissionRequest",
+			"tool_name": "Bash", "tool_input": json.RawMessage(toolInput),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if action, err := ParseAction(ProviderClaude, EventPermission, input); !errors.Is(err, ErrNotEligible) {
+			t.Errorf("%s gave command %q and error %v", toolInput, action.Command, err)
+		}
+	}
+}
+
 func TestActionResolvesWorkingDirectoryBeforeEnrollment(t *testing.T) {
 	project, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

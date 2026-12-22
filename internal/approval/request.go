@@ -32,6 +32,10 @@ const MaxHookInputBytes = 256 << 10
 // holds at most 3000 characters, and a longer command stays with the desktop dialog.
 const MaxCommandBytes = 2500
 
+// maxCwdBytes caps the working directory. A Slack section field holds at most 2000
+// characters, including the card's label.
+const maxCwdBytes = 1900
+
 // ErrNotEligible marks a request that the desktop dialog must handle alone.
 var ErrNotEligible = errors.New("not eligible for Slack approval")
 
@@ -89,20 +93,12 @@ func ParseAction(provider, event string, raw []byte) (Action, error) {
 	if input.SessionID == "" || !filepath.IsAbs(input.Cwd) {
 		return Action{}, fmt.Errorf("%w: missing session or working directory", ErrNotEligible)
 	}
-	// Only the command and its descriptive label are understood. Extra fields
-	// can change the sandbox, background execution, or other execution scope.
-	var tool struct {
-		Command     string `json:"command"`
-		Description string `json:"description"`
-	}
-	if err := decodeStrictJSON(input.ToolInput, &tool); err != nil {
-		return Action{}, fmt.Errorf("%w: unsupported Bash input", ErrNotEligible)
-	}
-	if err := checkDisplayable(tool.Command); err != nil {
+	command, err := parseBashCommand(input.ToolInput)
+	if err != nil {
 		return Action{}, err
 	}
 	cwd, err := paths.RealPath(input.Cwd, true)
-	if err != nil || len(cwd) > MaxCommandBytes || !visiblePath(cwd) {
+	if err != nil || len(cwd) > maxCwdBytes || !visiblePath(cwd) {
 		return Action{}, fmt.Errorf("%w: working directory cannot be shown in full", ErrNotEligible)
 	}
 
@@ -111,8 +107,29 @@ func ParseAction(provider, event string, raw []byte) (Action, error) {
 		SessionID: input.SessionID,
 		TurnID:    input.TurnID,
 		Cwd:       cwd,
-		Command:   tool.Command,
+		Command:   command,
 	}, nil
+}
+
+// parseBashCommand returns the command of a Bash tool input. It accepts only the command
+// and its description, because extra fields can change the sandbox, background execution,
+// or other execution scope. It compares the names itself: encoding/json ignores case, so a
+// "COMMAND" field would replace the command on the card but not the one that runs.
+func parseBashCommand(raw json.RawMessage) (string, error) {
+	var fields map[string]json.RawMessage
+	if err := decodeStrictJSON(raw, &fields); err != nil {
+		return "", fmt.Errorf("%w: unsupported Bash input", ErrNotEligible)
+	}
+	for name := range fields {
+		if name != "command" && name != "description" {
+			return "", fmt.Errorf("%w: unsupported Bash input", ErrNotEligible)
+		}
+	}
+	var command string
+	if err := json.Unmarshal(fields["command"], &command); err != nil {
+		return "", fmt.Errorf("%w: unsupported Bash input", ErrNotEligible)
+	}
+	return command, checkDisplayable(command)
 }
 
 // checkEventName limits approval to synchronous permission requests.

@@ -33,6 +33,32 @@ func (err *RateLimitError) Error() string {
 	return fmt.Sprintf("slack rate limited, retry after %s", err.RetryAfter)
 }
 
+// SlackError is a Web API answer with "ok": false.
+type SlackError struct {
+	Method string
+	Code   string
+}
+
+// Error names the method and Slack's error code.
+func (err *SlackError) Error() string {
+	return fmt.Sprintf("slack %s: %s", err.Method, err.Code)
+}
+
+// permanentUpdateFailure reports whether Slack will refuse the same card update again:
+// the message is gone or can no longer change, or Slack rejects the content.
+func permanentUpdateFailure(err error) bool {
+	var answer *SlackError
+	if !errors.As(err, &answer) {
+		return false
+	}
+	switch answer.Code {
+	case "message_not_found", "channel_not_found", "cant_update_message", "edit_window_closed",
+		"is_archived", "invalid_blocks", "invalid_blocks_format", "msg_too_long", "msg_blocks_too_long":
+		return true
+	}
+	return false
+}
+
 // SlackClient calls the Slack Web API with the bot and app tokens. It never logs them.
 type SlackClient struct {
 	BaseURL string
@@ -98,7 +124,7 @@ func (client *SlackClient) readResponse(request *http.Request, method string, ou
 		return fmt.Errorf("slack %s: HTTP %d, unreadable answer", method, response.StatusCode)
 	}
 	if !status.OK {
-		return fmt.Errorf("slack %s: %s", method, slackErrorCode(status.Error))
+		return &SlackError{Method: method, Code: slackErrorCode(status.Error)}
 	}
 	if out != nil {
 		return json.Unmarshal(data, out)
