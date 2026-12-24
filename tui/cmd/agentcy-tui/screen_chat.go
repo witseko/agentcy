@@ -1437,14 +1437,14 @@ func (m model) onOpenInvite(msg openInviteMsg) (tea.Model, tea.Cmd) {
 
 // invite adds or reissues a slot and then shows its join prompt.
 func (m model) invite(name string) tea.Cmd {
-	return m.sendInvite(InviteRequest{Directory: m.directory, Conversation: m.chat.id, Name: name})
+	return m.sendInvite(InviteRequest{Directory: m.directory, Conversation: m.chat.id, Name: name}, "")
 }
 
 // reinvite gives a joined or retired member a new code and then shows its join prompt.
 func (m model) reinvite(name string) tea.Cmd {
 	return m.sendInvite(InviteRequest{
 		Directory: m.directory, Conversation: m.chat.id, Name: name, Reinvite: true,
-	})
+	}, "")
 }
 
 // reinviteNotice tells the human what the member's new chat will start from: its checkpoint,
@@ -1461,12 +1461,13 @@ func (m model) reinviteNotice(name string) string {
 	return text + " It has no checkpoint, so the new chat will read the full history. Ask the member for one first."
 }
 
-// sendInvite runs one invitation request and reports its result as an invitedMsg.
-func (m model) sendInvite(request InviteRequest) tea.Cmd {
+// sendInvite runs one invitation request and reports its result as an invitedMsg. copyFor
+// names the invite card that copies the prompt when it arrives, or is empty.
+func (m model) sendInvite(request InviteRequest, copyFor string) tea.Cmd {
 	client := m.client
 	return func() tea.Msg {
 		invitation, err := client.Invite(request)
-		return invitedMsg{conversation: request.Conversation, invitation: invitation, err: err}
+		return invitedMsg{conversation: request.Conversation, invitation: invitation, copyFor: copyFor, err: err}
 	}
 }
 
@@ -1600,9 +1601,13 @@ func (m model) reissueSelected() (tea.Model, tea.Cmd) {
 	return m.inform("Getting a new code for " + cleanLine(name) + "."), m.invite(name)
 }
 
-// onInvited keeps the new code in memory, shows its join prompt, and refreshes the chat.
+// onInvited keeps the new code in memory, shows or copies its join prompt, and refreshes the
+// chat.
 func (m model) onInvited(msg invitedMsg) (tea.Model, tea.Cmd) {
 	if msg.err != nil {
+		if msg.copyFor != "" && msg.conversation == m.chat.id {
+			delete(m.inviteWindow.copied, inviteCopyKey(msg.copyFor))
+		}
 		return m.fail(msg.err), nil
 	}
 	if m.invitations[msg.conversation] == nil {
@@ -1620,6 +1625,11 @@ func (m model) onInvited(msg invitedMsg) (tea.Model, tea.Cmd) {
 			Role:  msg.invitation.Role,
 			State: "invited",
 		}
+	}
+	if msg.copyFor != "" {
+		next, copyPrompt := m.copyPrompt(msg.invitation.Participant)
+		m, poll := next.refreshChat()
+		return m, tea.Batch(copyPrompt, poll, m.loadList())
 	}
 	m = m.openInvite(msg.invitation.Participant)
 	delete(m.inviteWindow.copied, foldName(msg.invitation.Participant))

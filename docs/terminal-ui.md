@@ -71,6 +71,8 @@ The chat stores the project folder of the UI. Launched workers start in that fol
 
 A join code works once and expires after one hour. The UI keeps codes in memory only. After a restart of the UI, select the member in the team panel and press `c` or `r` to get a new code.
 
+The UI also has no codes for a chat that an agent created. In the window with the join prompts, **Copy** and **Copy next** then get a new code and copy its prompt. The new code replaces the code that the agent received for that member.
+
 To bring back a retired member, or to replace a member whose chat stopped, select the member and press `r`, or type `/reinvite Name`. The member gets a new code and keeps its name, messages, and open tasks. Its previous chat loses access. The status line then tells you what the new chat starts from: `The new chat continues from checkpoint #12.` when the member has posted a checkpoint, or `It has no checkpoint, so the new chat will read the full history. Ask the member for one first.` when it has not.
 
 To check whether a member is still connected or wake it out of a waiting read without sending a chat message, select the member in the team panel and press `p`, right-click the member and choose **Ping member**, or type `/ping Name`. The team panel shows `listening` while a member holds an active waiting read and `connected` while its shim session stream is open.

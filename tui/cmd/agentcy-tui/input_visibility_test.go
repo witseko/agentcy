@@ -70,6 +70,93 @@ func TestCopyNextStopsWhenEveryPromptIsCopied(t *testing.T) {
 	}
 }
 
+// TestCopyNextGetsMissingPrompts checks a chat created outside this UI, such as by an agent
+// over MCP: Copy and Copy next ask for each missing prompt and copy it.
+func TestCopyNextGetsMissingPrompts(t *testing.T) {
+	fake := &fakeOperator{}
+	var copied []string
+	m := inviteForForeignChat(t, fake, func(text string) error {
+		copied = append(copied, text)
+		return nil
+	})
+	m = clickInviteLabel(t, m, "Copy")
+	m = clickInviteLabel(t, m, "Copy next")
+	m = clickInviteLabel(t, m, "Copy next")
+
+	var names []string
+	for _, request := range fake.invites {
+		names = append(names, request.Name)
+	}
+	if want := []string{"Lead", "Worker", "Worker 2"}; !slices.Equal(names, want) {
+		t.Fatalf("requested codes for %v, want %v", names, want)
+	}
+	if len(copied) != 3 || !m.inviteWindow.open {
+		t.Fatalf("clipboard writes = %v, window open = %v, want 3 writes in an open window", copied, m.inviteWindow.open)
+	}
+}
+
+// TestCopyAsksForOneCodeAtATime checks that a second press while a code is on its way does not
+// request another code, which would make the first one useless.
+func TestCopyAsksForOneCodeAtATime(t *testing.T) {
+	fake := &fakeOperator{}
+	m := inviteForForeignChat(t, fake, func(string) error { return nil })
+	next, first := m.copyInviteSlot(0)
+	next, second := next.(model).copyInviteSlot(0)
+	if second != nil {
+		t.Fatal("the second press sent another request")
+	}
+	drive(t, next.(model), first)
+	if len(fake.invites) != 1 {
+		t.Fatalf("invites = %+v, want one", fake.invites)
+	}
+}
+
+// TestCopyNextRetriesAFailedCode checks that a card stays next in line when its code request fails.
+func TestCopyNextRetriesAFailedCode(t *testing.T) {
+	fake := &fakeOperator{inviteErr: errors.New("bridge is down")}
+	var copied []string
+	m := inviteForForeignChat(t, fake, func(text string) error {
+		copied = append(copied, text)
+		return nil
+	})
+	m = clickZoneAndDrive(t, m, "copy-next")
+	if len(copied) != 0 || m.nextUncopiedSlot(0) != 0 {
+		t.Fatalf("clipboard writes = %v, next card = %d, want none and the first card", copied, m.nextUncopiedSlot(0))
+	}
+	fake.inviteErr = nil
+	clickZoneAndDrive(t, m, "copy-next")
+	if len(copied) != 1 || fake.invites[1].Name != "Lead" {
+		t.Fatalf("clipboard writes = %v, invites = %+v, want the lead again", copied, fake.invites)
+	}
+}
+
+// TestCopyNextSkipsAForeignOpenInvite checks that Copy next does not stop at, or rotate, a
+// shared code from another session.
+func TestCopyNextSkipsAForeignOpenInvite(t *testing.T) {
+	fake := &fakeOperator{}
+	m := inviteForForeignChat(t, fake, func(string) error { return nil })
+	m.chat.view.Status.OpenInvite = true
+	clickZoneAndDrive(t, m, "copy-next")
+	if len(fake.openInvites) != 0 || len(fake.invites) != 1 || fake.invites[0].Name != "Lead" {
+		t.Fatalf("open invites = %+v, invites = %+v, want only the lead", fake.openInvites, fake.invites)
+	}
+}
+
+// inviteForForeignChat opens the invite window of a chat whose prompts this UI never received.
+func inviteForForeignChat(t *testing.T, fake *fakeOperator, clipboard func(string) error) model {
+	t.Helper()
+	m := chatModel(t, fake)
+	fake.view.Status.Members = map[string]MemberStatus{
+		"Lead":     {Role: "lead", State: "invited"},
+		"Worker":   {Role: "worker", State: "invited"},
+		"Worker 2": {Role: "worker", State: "invited"},
+	}
+	m.chat.view.Status.Members = fake.view.Status.Members
+	m = sized(m, 100, 30)
+	m.clipboard = clipboard
+	return m.openInvite("")
+}
+
 // inviteAfterNewChat starts a chat with a lead and three workers through the form and returns
 // the invite window it opens.
 func inviteAfterNewChat(t *testing.T, height int, clipboard func(string) error) model {
