@@ -72,7 +72,7 @@ func (m model) onTextCopied(msg textCopiedMsg) model {
 	if msg.err != nil {
 		return m.showError("Not copied: " + msg.err.Error())
 	}
-	return m.showSuccess("Copied " + cleanLine(msg.label) + " to clipboard.")
+	return m.showCopied(cleanLine(msg.label))
 }
 
 // prefillComposer switches to the Chat tab input, fills text, and optionally shows a notice.

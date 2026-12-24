@@ -287,15 +287,20 @@ func (m model) onCopied(msg copiedMsg) model {
 	if next := m.nextUncopiedSlot(slot + 1); slot >= 0 && next >= 0 {
 		m.inviteWindow.selected = next
 	}
-	text := "Copied the prompt for " + cleanLine(msg.name) + ". Paste it into its chat."
+	what := "the prompt for " + cleanLine(msg.name)
+	next := ". Paste it into its chat."
 	if msg.name == openInviteCard {
-		text = "Copied the shared open-invite prompt. Paste it into any chat to join."
+		what = "the shared open-invite prompt"
+		next = ". Paste it into any chat to join."
 	}
-	// A success popup would cover the invite window and its Copy next button.
-	if m.inviteWindow.open {
-		return m.inform(text)
+	// A popup would cover the invite window and its Copy next button.
+	switch {
+	case !m.inviteWindow.open:
+		return m.showCopied(what)
+	case m.clipboard == nil:
+		return m.inform("Asked the terminal to copy " + what + ".")
 	}
-	return m.showSuccess(text)
+	return m.inform("Copied " + what + next)
 }
 
 // drawInvite draws the invite window over the main view.
@@ -330,8 +335,11 @@ func (m model) inviteLayout(bodyHeight int) (box []string, row int, col int, slo
 		brightStyle.Render("Paste these into your chats"),
 		dimStyle.Render(fmt.Sprintf("%d slot(s) wait for a chat · %d run from a plugin", len(slots), launched)),
 		dimStyle.Render("Paste each prompt into its chat. A code works once, for one hour."),
-		"",
 	}
+	if m.clipboard == nil {
+		lines = append(lines, warnStyle.Render("Copies are not confirmed. If paste is empty, press v to select."))
+	}
+	lines = append(lines, "")
 	switch {
 	case !m.chat.loaded:
 		lines = append(lines, dimStyle.Render("Loading the slots."), "")
@@ -380,6 +388,9 @@ func (m model) inviteCard(index int, name string, selected bool, inner int) []st
 	mark := "  "
 	if m.inviteWindow.copied[copyKey] {
 		mark, action = okStyle.Render("✓ "), okStyle.Render("copied")
+		if m.clipboard == nil {
+			mark, action = warnStyle.Render("? "), warnStyle.Render("sent")
+		}
 	}
 	if selected && !m.inviteWindow.copied[copyKey] {
 		mark = accentStyle.Render("› ")
