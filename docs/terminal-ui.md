@@ -54,6 +54,8 @@ The top bar shows the TUI version (`tui vX.Y.Z`) and project folder on the left,
 4. Press `ctrl+s`. The UI creates the chat, launches the plugin workers, and opens a window with the join prompts.
 5. Press `c` to copy a prompt (macOS) and paste it into its chat. The lead is always an interactive chat, such as Claude Desktop.
 
+To copy, the UI uses `pbcopy` on macOS and `wl-copy`, `xclip` or `xsel` on Linux. Without one of these tools, or over SSH, it asks the terminal to copy (OSC 52). Some terminals ignore that request, so the UI then marks the prompt as `sent`, not `copied`. If paste gives nothing, press `v` in the window with the join prompts and select the text, or install `xclip` or `wl-clipboard` and restart the UI.
+
 To start from another saved team, or to save the rows of the form as a team, press `ctrl+t` in the form. The Teams window lists the saved teams. A team stores the lead name and, for each worker, a name and a plugin or a pasted prompt. It does not store the brief, the open invite, or the isolated toggle. Applying a team keeps the brief you wrote. The window has these keys:
 
 | Key | Action |

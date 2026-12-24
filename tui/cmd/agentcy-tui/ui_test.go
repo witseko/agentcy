@@ -753,6 +753,35 @@ func TestPromptsCopyThroughTheTerminalWithoutAClipboardTool(t *testing.T) {
 	if m.popup.kind == popupError {
 		t.Fatalf("copy showed an error: %+v", m.popup)
 	}
+	screen := ansi.Strip(m.View().Content)
+	if strings.Contains(strings.ToLower(screen), "copied") || !strings.Contains(screen, "press v to select") {
+		t.Fatalf("the invite window claims a copy or lacks the way out:\n%s", screen)
+	}
+}
+
+// TestCopyNoticeWithoutAClipboardTool checks that a copy the terminal may ignore is not
+// reported as done, and that the notice says how to fix it.
+func TestCopyNoticeWithoutAClipboardTool(t *testing.T) {
+	for _, test := range []struct{ name, ssh, fix string }{
+		{"local", "", "install xclip or wl-clipboard"},
+		{"ssh", "/dev/pts/0", "allow clipboard access (OSC 52)"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("SSH_CONNECTION", "")
+			t.Setenv("SSH_TTY", test.ssh)
+			m := chatModel(t, &fakeOperator{})
+			m.clipboard = nil
+			for _, shown := range []model{
+				m.onTextCopied(textCopiedMsg{label: "message"}),
+				m.onCopied(copiedMsg{name: "Reviewer"}),
+			} {
+				if shown.popup.kind != popupUnconfirmed || strings.Contains(shown.popup.text, "Copied") ||
+					!strings.Contains(shown.popup.text, test.fix) {
+					t.Fatalf("popup = %+v, want an unconfirmed copy with %q", shown.popup, test.fix)
+				}
+			}
+		})
+	}
 }
 
 func TestPromptsViewShowsTheWholePromptForSelection(t *testing.T) {

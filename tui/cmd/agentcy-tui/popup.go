@@ -17,6 +17,8 @@ const (
 	popupError
 	// popupSuccess confirms a finished action and closes by itself.
 	popupSuccess
+	// popupUnconfirmed reports an action the UI cannot confirm and closes by itself.
+	popupUnconfirmed
 )
 
 const (
@@ -24,6 +26,8 @@ const (
 	popupMinWidth = 24
 	// popupSuccessTicks keeps a success popup on screen for this many poll ticks.
 	popupSuccessTicks = 4
+	// popupUnconfirmedTicks is longer, because that text also says what to do next.
+	popupUnconfirmedTicks = 8
 )
 
 var colorError = lipgloss.Color("#f7768e")
@@ -45,6 +49,12 @@ func (m model) showError(text string) model {
 // showSuccess opens a green popup that confirms a finished action and closes by itself.
 func (m model) showSuccess(text string) model {
 	m.popup = popupState{kind: popupSuccess, text: cleanLine(text), ticks: popupSuccessTicks}
+	return m
+}
+
+// showUnconfirmed opens a yellow popup for an action whose result the UI cannot confirm.
+func (m model) showUnconfirmed(text string) model {
+	m.popup = popupState{kind: popupUnconfirmed, text: cleanLine(text), ticks: popupUnconfirmedTicks}
 	return m
 }
 
@@ -77,7 +87,10 @@ func (m model) popupKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (m model) drawPopup(body []string) []string {
 	title, style := " Done ", lipgloss.NewStyle().Foreground(colorOK)
 	footer := ""
-	if m.popup.kind == popupError {
+	switch m.popup.kind {
+	case popupUnconfirmed:
+		title, style = " Not confirmed ", warnStyle
+	case popupError:
 		title, style = " Error ", lipgloss.NewStyle().Foreground(colorError)
 		footer = "Press esc or click to dismiss."
 	}

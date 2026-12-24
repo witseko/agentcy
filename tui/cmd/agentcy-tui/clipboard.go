@@ -88,13 +88,27 @@ func pipeTo(path string, args ...string) func(string) error {
 }
 
 // copyCmd copies text and reports the outcome through result. Without a desktop clipboard tool
-// it asks the terminal to copy with OSC 52; the terminal does not confirm, so result gets nil.
+// it asks the terminal to copy with OSC 52; the terminal does not confirm, so result gets nil
+// and the notice must not claim a copy (see showCopied).
 func (m model) copyCmd(text string, result func(error) tea.Msg) tea.Cmd {
 	if m.clipboard == nil {
 		return tea.Batch(tea.SetClipboard(text), func() tea.Msg { return result(nil) })
 	}
 	copyFn := m.clipboard
 	return func() tea.Msg { return result(copyFn(text)) }
+}
+
+// showCopied reports a finished copy of what. Without a desktop clipboard tool it only says
+// that the terminal was asked, because many terminals ignore OSC 52, and how to fix that.
+func (m model) showCopied(what string) model {
+	if m.clipboard != nil {
+		return m.showSuccess("Copied " + what + ".")
+	}
+	fix := "install xclip or wl-clipboard and restart the UI."
+	if remoteSession() {
+		fix = "allow clipboard access (OSC 52) in your terminal."
+	}
+	return m.showUnconfirmed("Asked the terminal to copy " + what + ". If paste gives nothing, " + fix)
 }
 
 // pastedMsg carries clipboard text read for the brief, or the reason it could not be read.
