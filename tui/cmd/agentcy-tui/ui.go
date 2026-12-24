@@ -100,7 +100,9 @@ type (
 	invitedMsg struct {
 		conversation string
 		invitation   JoinInvitation
-		err          error
+		// copyFor names the invite card whose Copy control asked for the code, or is empty.
+		copyFor string
+		err     error
 	}
 	openInviteMsg struct {
 		conversation string

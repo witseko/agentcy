@@ -181,10 +181,32 @@ func (m model) copyInviteSlot(slot int) (tea.Model, tea.Cmd) {
 		}
 		return m.copyOpenPrompt()
 	}
-	if _, found := m.knownInvitation(name); !found {
-		return m.inform("No prompt for " + cleanLine(name) + " in this session. Press r for a new code."), nil
+	return m.copySlotPrompt(name)
+}
+
+// copySlotPrompt copies a slot's join prompt. When this session has none, as in a chat an
+// agent created, it asks for a new code first and copies the prompt when it arrives.
+func (m model) copySlotPrompt(name string) (tea.Model, tea.Cmd) {
+	if _, found := m.knownInvitation(name); found {
+		return m.copyPrompt(name)
 	}
-	return m.copyPrompt(name)
+	key := inviteCopyKey(name)
+	if m.inviteWindow.copied[key] {
+		// The code is on its way. A second request would make it useless.
+		return m, nil
+	}
+	m = m.markCopied(key)
+	request := InviteRequest{Directory: m.directory, Conversation: m.chat.id, Name: name}
+	return m.inform("Getting a new code for " + cleanLine(name) + "."), m.sendInvite(request, name)
+}
+
+// markCopied marks a card as copied. The mark is removed when the copy fails.
+func (m model) markCopied(key string) model {
+	if m.inviteWindow.copied == nil {
+		m.inviteWindow.copied = map[string]bool{}
+	}
+	m.inviteWindow.copied[key] = true
+	return m
 }
 
 // copyNextInviteSlot copies the first card not yet copied, starting at the selected card.
@@ -197,11 +219,15 @@ func (m model) copyNextInviteSlot() (tea.Model, tea.Cmd) {
 }
 
 // nextUncopiedSlot returns the first card at or after from, wrapping around, whose prompt is
-// not copied yet, or -1 when every card is copied.
+// not copied yet, or -1 when there is none. It skips an open invite from another session: a new
+// shared code would replace the one already handed out, so only the user rotates it.
 func (m model) nextUncopiedSlot(from int) int {
 	slots := m.promptSlots()
 	for offset := range slots {
 		slot := (max(from, 0) + offset) % len(slots)
+		if _, found := m.knownOpenInvite(); slots[slot] == openInviteCard && !found {
+			continue
+		}
 		if !m.inviteWindow.copied[inviteCopyKey(slots[slot])] {
 			return slot
 		}
@@ -231,22 +257,16 @@ func inviteCopyKey(name string) string {
 // copyOpenPrompt copies the shared open-invite prompt to the clipboard.
 func (m model) copyOpenPrompt() (tea.Model, tea.Cmd) {
 	invitation, _ := m.knownOpenInvite()
-	if m.inviteWindow.copied == nil {
-		m.inviteWindow.copied = map[string]bool{}
-	}
-	m.inviteWindow.copied[openInviteCard] = true
+	m = m.markCopied(openInviteCard)
 	return m, m.copyCmd(clean(invitation.JoinPrompt), func(err error) tea.Msg {
 		return copiedMsg{name: openInviteCard, err: err}
 	})
 }
 
 // copyPrompt copies a slot's join prompt to the clipboard and marks it as copied.
-func (m model) copyPrompt(name string) (tea.Model, tea.Cmd) {
+func (m model) copyPrompt(name string) (model, tea.Cmd) {
 	invitation, _ := m.knownInvitation(name)
-	if m.inviteWindow.copied == nil {
-		m.inviteWindow.copied = map[string]bool{}
-	}
-	m.inviteWindow.copied[inviteCopyKey(name)] = true
+	m = m.markCopied(inviteCopyKey(name))
 	return m, m.copyCmd(clean(invitation.JoinPrompt), func(err error) tea.Msg {
 		return copiedMsg{name: name, err: err}
 	})
@@ -374,7 +394,7 @@ func (m model) inviteCard(index int, name string, selected bool, inner int) []st
 	} else {
 		member := m.chat.view.Status.Members[name]
 		title = mark + roleStyle(member.Role).Render(cleanLine(name)) + " " + dimStyle.Render(member.Role)
-		prompt = dimStyle.Render("No prompt in this session. Press r for a new code.")
+		prompt = dimStyle.Render("No prompt in this session. Copy gets a new code.")
 		if invitation, found := m.knownInvitation(name); found {
 			prompt = textStyle.Render(cleanLine(invitation.JoinPrompt))
 		}

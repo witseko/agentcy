@@ -331,10 +331,7 @@ func (m model) inviteSlotMenuItems(slotName string) []contextItem {
 		{
 			id: "invite:copy", label: "Copy join prompt", key: "c",
 			action: func(m model) (tea.Model, tea.Cmd) {
-				if _, found := m.knownInvitation(slotName); !found {
-					return m.inform("Getting a new code for " + cleanLine(slotName) + "."), m.invite(slotName)
-				}
-				return m.copyPrompt(slotName)
+				return m.copySlotPrompt(slotName)
 			},
 		},
 		{

@@ -54,6 +54,7 @@ type fakeOperator struct {
 	closes        []CloseRequest
 	reopens       []ReopenRequest
 	invites       []InviteRequest
+	inviteErr     error
 	openInvites   []OpenInviteRequest
 	shows         []ShowRequest
 	stores        WorkplaceList
@@ -166,6 +167,9 @@ func (f *fakeOperator) Create(request CreateRequest) (CreatedConversation, error
 
 func (f *fakeOperator) Invite(request InviteRequest) (JoinInvitation, error) {
 	f.invites = append(f.invites, request)
+	if f.inviteErr != nil {
+		return JoinInvitation{}, f.inviteErr
+	}
 	return JoinInvitation{Participant: request.Name, Role: "worker", Code: "NEW", JoinPrompt: "join NEW"}, nil
 }
 
@@ -703,7 +707,7 @@ func TestCloseNeedsConfirmation(t *testing.T) {
 	}
 }
 
-func TestPromptsCopyTheKnownJoinPrompt(t *testing.T) {
+func TestPromptsCopyGetsAMissingJoinPrompt(t *testing.T) {
 	fake := &fakeOperator{}
 	m := chatModel(t, fake)
 	var copied []string
@@ -714,13 +718,6 @@ func TestPromptsCopyTheKnownJoinPrompt(t *testing.T) {
 
 	m, _ = press(t, m, "ctrl+p")
 	m, command := press(t, m, "c")
-	m = drive(t, m, command)
-	if len(copied) != 0 {
-		t.Fatalf("copied %v without a known code", copied)
-	}
-	m, command = press(t, m, "r")
-	m = drive(t, m, command)
-	m, command = press(t, m, "c")
 	drive(t, m, command)
 
 	if len(fake.invites) != 1 || fake.invites[0].Name != "Reviewer" {
