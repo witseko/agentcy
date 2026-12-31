@@ -13,13 +13,21 @@ const maxTitleLength = 80
 // maxMemberNameLength is the core's limit for a member name, in code points.
 const maxMemberNameLength = 64
 
-// renameState is the rename dialog over the screen, if open. It renames the chat, or the
-// member named by member when that is set.
+// renameState is the rename dialog over the screen, if open. It renames a chat or a
+// member, configured by startRename or startRenameMember.
 type renameState struct {
 	open         bool
 	conversation string
 	member       string
+	title        string
+	label        string
+	description  string
 	input        textinput.Model
+}
+
+// resize fits the rename text input to the popup width using its own label width.
+func (r *renameState) resize(termWidth int) {
+	resizeTextInput(&r.input, popupWidth(termWidth, popupMaxWidth)-4-len(r.label)-1)
 }
 
 // renamedMsg reports the result of a rename request with the title the core now shows.
@@ -43,7 +51,13 @@ func (m model) startRename(conversation string, title string) (tea.Model, tea.Cm
 	input.Placeholder = "First line of the brief"
 	input.CharLimit = maxTitleLength
 	input.SetValue(cleanLine(title))
-	return m.openRename(renameState{conversation: conversation, input: input})
+	return m.openRename(renameState{
+		conversation: conversation,
+		title:        " Rename this chat ",
+		label:        "Title ",
+		description:  "The brief stays as it is. Leave the title empty to use the first line of the brief.",
+		input:        input,
+	})
 }
 
 // startRenameMember opens the rename dialog for a member of the open chat with its
@@ -54,7 +68,14 @@ func (m model) startRenameMember(name string) (tea.Model, tea.Cmd) {
 	input.Placeholder = "New name"
 	input.CharLimit = maxMemberNameLength
 	input.SetValue(cleanLine(name))
-	return m.openRename(renameState{conversation: m.chat.id, member: name, input: input})
+	return m.openRename(renameState{
+		conversation: m.chat.id,
+		member:       name,
+		title:        " Rename " + cleanLine(name) + " ",
+		label:        "Name ",
+		description:  "Messages, tasks, and the join code stay with the member. Teammates address it by the new name.",
+		input:        input,
+	})
 }
 
 // openRename shows the rename dialog and moves the keys to its input.
@@ -177,21 +198,13 @@ func (m model) onMemberRenamed(msg memberRenamedMsg) (tea.Model, tea.Cmd) {
 // drawRename places the rename dialog in the middle of the body.
 func (m model) drawRename(body []string) []string {
 	width := popupWidth(m.width, popupMaxWidth)
-	title := " Rename this chat "
-	label := "Title "
-	description := "The brief stays as it is. Leave the title empty to use the first line of the brief."
-	if m.rename.member != "" {
-		title = " Rename " + cleanLine(m.rename.member) + " "
-		label = "Name  "
-		description = "Messages, tasks, and the join code stay with the member. Teammates address it by the new name."
-	}
 	var lines []string
-	for _, line := range wrapLines(description, width-4, "") {
+	for _, line := range wrapLines(m.rename.description, width-4, "") {
 		lines = append(lines, textStyle.Render(line))
 	}
-	lines = append(lines, "", dimStyle.Render(label)+m.rename.input.View())
+	lines = append(lines, "", dimStyle.Render(m.rename.label)+m.rename.input.View())
 	lines = append(lines, "", keyHints("⏎", "rename", "esc", "cancel"))
-	box := framedBox(title, accentStyle, lines, width)
+	box := framedBox(m.rename.title, accentStyle, lines, width)
 	row := max((len(body)-len(box))/2, 0)
 	return overlay(body, box, row, max((m.width-width)/2, 0), m.width)
 }
