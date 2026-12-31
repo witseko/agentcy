@@ -1,18 +1,16 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/witseko/agentcy/internal/paths"
+	"github.com/witseko/agentcy/internal/wire"
 )
 
 // teamsFilename is the name of the saved teams file inside the data directory.
@@ -61,7 +59,9 @@ func newTeamBook() *teamBook {
 func cloneBook(book *teamBook) *teamBook {
 	copied := &teamBook{Default: book.Default, Teams: make(map[string]savedTeam, len(book.Teams))}
 	for name, team := range book.Teams {
-		copied.Teams[name] = savedTeam{Lead: team.Lead, Workers: slices.Clone(team.Workers)}
+		// Encode a team with no workers as an empty array, never null.
+		team.Workers = append([]savedWorker{}, team.Workers...)
+		copied.Teams[name] = team
 	}
 	return copied
 }
@@ -118,86 +118,115 @@ func (store teamStore) save(book *teamBook) error {
 	if store.path == "" {
 		return errTeamsDisabled
 	}
-	normalized, err := normalizeAndValidateBook(book)
-	if err != nil {
-		return err
+	if book == nil {
+		return errTeamsInvalid
 	}
-	data, err := json.MarshalIndent(normalized, "", "  ")
+	data, err := json.MarshalIndent(cloneBook(book), "", "  ")
 	if err != nil {
 		return errTeamsInvalid
 	}
 	data = append(data, '\n')
-	if len(data) > maxTeamsBytes {
-		return errTeamsInvalid
+	if _, err := parseTeams(data); err != nil {
+		return err
 	}
 	return paths.WritePrivateFile(store.path, data)
 }
 
-// parseTeams decodes and validates teams.json. Every problem returns errTeamsInvalid so
-// hand-edited file content never leaks into error messages.
+// parseTeams validates the content of teams.json: an object with only "default" and
+// "teams", at most maxTeams teams, and a default that names a saved team or is empty.
+// Every problem returns errTeamsInvalid.
 func parseTeams(data []byte) (*teamBook, error) {
 	if len(data) > maxTeamsBytes {
 		return nil, errTeamsInvalid
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
+	document, err := wire.Parse(data)
+	if err != nil || !document.OnlyKnownFields("default", "teams") {
+		return nil, errTeamsInvalid
+	}
 	book := newTeamBook()
-	if err := decoder.Decode(book); err != nil {
-		return nil, errTeamsInvalid
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		return nil, errTeamsInvalid
-	}
-	return normalizeAndValidateBook(book)
-}
-
-// normalizeAndValidateBook checks every team name, member name, plugin name, limit, and
-// default reference, returning a copy with non-nil maps and worker slices.
-func normalizeAndValidateBook(book *teamBook) (*teamBook, error) {
-	if book == nil || len(book.Teams) > maxTeams {
-		return nil, errTeamsInvalid
-	}
-	normalized := &teamBook{
-		Default: book.Default,
-		Teams:   make(map[string]savedTeam, len(book.Teams)),
-	}
-	for name, team := range book.Teams {
-		if !validName(name) || !validTeam(team) {
+	if entry, found := document.Get("default"); found {
+		if entry.Kind != wire.String {
 			return nil, errTeamsInvalid
 		}
-		workers := team.Workers
-		if workers == nil {
-			workers = []savedWorker{}
-		} else {
-			workers = slices.Clone(workers)
-		}
-		normalized.Teams[name] = savedTeam{Lead: team.Lead, Workers: workers}
+		book.Default = entry.Text
 	}
-	if normalized.Default != "" {
-		if _, found := normalized.Teams[normalized.Default]; !found {
+	if table, found := document.Get("teams"); found {
+		teams, valid := parseTeamTable(table)
+		if !valid {
 			return nil, errTeamsInvalid
 		}
+		book.Teams = teams
 	}
-	return normalized, nil
+	if _, found := book.Teams[book.Default]; book.Default != "" && !found {
+		return nil, errTeamsInvalid
+	}
+	return book, nil
 }
 
-// validTeam checks one team's lead, worker count, worker entries, and name uniqueness.
-func validTeam(team savedTeam) bool {
-	if !validName(team.Lead) || len(team.Workers) > maxWorkers {
-		return false
+// parseTeamTable validates the "teams" object: at most maxTeams teams with valid names.
+func parseTeamTable(table wire.Value) (map[string]savedTeam, bool) {
+	if table.Kind != wire.Object || table.Len() > maxTeams {
+		return nil, false
 	}
-	names := make([]string, 0, 1+len(team.Workers))
-	names = append(names, team.Lead)
-	for _, worker := range team.Workers {
-		if !validName(worker.Name) {
-			return false
+	teams := make(map[string]savedTeam, table.Len())
+	for _, name := range table.Keys() {
+		entry, _ := table.Get(name)
+		team, valid := parseTeam(entry)
+		if !valid || !validName(name) {
+			return nil, false
 		}
-		if worker.Plugin != "" && !validName(worker.Plugin) {
-			return false
-		}
-		names = append(names, worker.Name)
+		teams[name] = team
 	}
-	return checkNames(names) == nil
+	return teams, true
+}
+
+// parseTeam validates one team: a required lead name and at most maxWorkers workers,
+// with names that checkNames accepts.
+func parseTeam(value wire.Value) (savedTeam, bool) {
+	team := savedTeam{Workers: []savedWorker{}}
+	if !value.OnlyKnownFields("lead", "workers") {
+		return team, false
+	}
+	lead, found := value.Get("lead")
+	if !found || lead.Kind != wire.String || !validName(lead.Text) {
+		return team, false
+	}
+	team.Lead = lead.Text
+	names := []string{team.Lead}
+	if workers, found := value.Get("workers"); found {
+		if workers.Kind != wire.Array || len(workers.Items) > maxWorkers {
+			return team, false
+		}
+		for _, item := range workers.Items {
+			worker, valid := parseWorker(item)
+			if !valid {
+				return team, false
+			}
+			team.Workers = append(team.Workers, worker)
+			names = append(names, worker.Name)
+		}
+	}
+	return team, checkNames(names) == nil
+}
+
+// parseWorker validates one worker: a required name and an optional plugin name.
+func parseWorker(value wire.Value) (savedWorker, bool) {
+	var worker savedWorker
+	if !value.OnlyKnownFields("name", "plugin") {
+		return worker, false
+	}
+	name, found := value.Get("name")
+	if !found || name.Kind != wire.String || !validName(name.Text) {
+		return worker, false
+	}
+	worker.Name = name.Text
+	if plugin, found := value.Get("plugin"); found {
+		if plugin.Kind != wire.String || !validName(plugin.Text) {
+			return worker, false
+		}
+		worker.Plugin = plugin.Text
+	}
+	return worker, true
 }
 
 // validName accepts 1 to maxNameLength code points without control characters, so a
