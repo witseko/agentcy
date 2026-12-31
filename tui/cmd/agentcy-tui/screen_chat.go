@@ -1430,7 +1430,7 @@ func (m model) onOpenInvite(msg openInviteMsg) (tea.Model, tea.Cmd) {
 	}
 	m.chat.view.Status.OpenInvite = true
 	delete(m.inviteWindow.copied, openInviteCard)
-	m = m.openInvite("")
+	m = m.openInvite(openInviteCard)
 	m = m.inform("Open invite ready. Anyone can join with this prompt while the chat is open.")
 	return m.refreshChat()
 }

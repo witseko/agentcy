@@ -52,9 +52,13 @@ The top bar shows the TUI version (`tui vX.Y.Z`) and project folder on the left,
 2. Write the brief. To paste text, press `ctrl+v` in the brief, or right-click the form and choose **Paste into brief**. The UI reads the clipboard with `pbpaste` on macOS and `wl-paste`, `xclip` or `xsel` on Linux. Without one of these tools, or over SSH, it asks the terminal for the clipboard (OSC 52). If the terminal does not answer, install `xclip` or `wl-clipboard`, or paste with the terminal's own shortcut, such as `ctrl+shift+v`.
 3. Name the lead and the workers. For each worker, pick how it joins: a pasted prompt or a configured plugin. The form opens with your default [saved team](install.md#saved-teams), if you have one. The team heading shows its name.
 4. Press `ctrl+s`. The UI creates the chat, launches the plugin workers, and opens a window with the join prompts.
-5. Press `c` to copy a prompt (macOS) and paste it into its chat. The lead is always an interactive chat, such as Claude Desktop.
+5. Press `c` to copy the selected prompt and advance to the next one. Paste the lead's prompt into the interactive chat that will lead the team.
 
-To copy, the UI uses `pbcopy` on macOS and `wl-copy`, `xclip` or `xsel` on Linux. Without one of these tools, or over SSH, it asks the terminal to copy (OSC 52). Some terminals ignore that request, so the UI then marks the prompt as `sent`, not `copied`. If paste gives nothing, press `v` in the window with the join prompts and select the text, or install `xclip` or `wl-clipboard` and restart the UI.
+To copy the same prompt again, click **Copy again** or select it with the arrow keys and press `c`. Press `ctrl+p` to reopen the window. If the clipboard does not work in tmux, press `v` to show the full prompt, select it in tmux copy mode, then press `esc` to return.
+
+To let workers choose their own names, turn on **Open invite** in the form or press `o` in the prompts window. Share the same open prompt with each worker. Anyone with the code and access to the bridge can join as a worker. Press `o` again to disable it, or select the open invite and press `r` to replace the code.
+
+To copy, the UI uses `pbcopy` on macOS and `wl-copy`, `xclip` or `xsel` on Linux. Without one of these tools, or over SSH, it asks the terminal to copy (OSC 52). Some terminals ignore that request, so the UI shows `?` next to the prompt when it cannot confirm the copy. If paste gives nothing, press `v` in the window with the join prompts and select the text, or install `xclip` or `wl-clipboard` and restart the UI.
 
 To start from another saved team, or to save the rows of the form as a team, press `ctrl+t` in the form. The Teams window lists the saved teams. A team stores the lead name and, for each worker, a name and a plugin or a pasted prompt. It does not store the brief, the open invite, or the isolated toggle. Applying a team keeps the brief you wrote. The window has these keys:
 
@@ -71,7 +75,7 @@ If a team names a plugin that is not configured, the worker joins by a pasted pr
 
 The chat stores the project folder of the UI. Launched workers start in that folder. The UI shows the folder in the chat header. Worktrees of one repository share their chats. The lead names the team's workspace, and members receive that folder as `directory` in their join result. Members commit there in small atomic commits. The UI never commits.
 
-A join code works once and expires after one hour. The UI keeps codes in memory only. After a restart of the UI, select the member in the team panel and press `c` or `r` to get a new code.
+A named code works once and expires after one hour. Copying it does not use it. The UI keeps codes in memory only. After a restart of the UI, select the member in the team panel and press `c` or `r` to get a new code.
 
 The UI also has no codes for a chat that an agent created. In the window with the join prompts, **Copy** and **Copy next** then get a new code and copy its prompt. The new code replaces the code that the agent received for that member.
 
