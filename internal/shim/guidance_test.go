@@ -318,3 +318,20 @@ func TestPauseThatTheWaitingPageMissedNeedsAFreshPage(t *testing.T) {
 		t.Error("a paused page asked for another page")
 	}
 }
+
+func TestReadMemberPreservesMessagesOnPausedPageWithoutWake(t *testing.T) {
+	core := &fakeCore{answers: map[string]string{
+		"listen": `{"page":{"messages":[{"id":5,"label":"Human","kind":"event","body":"Human paused the conversation."}],"cursor":5,"more":false,"wake":false,"paused":true},"status":{"open":true,"paused":true,"participant":"Worker","members":{"Worker":{"role":"worker","state":"joined"}}}}`,
+	}}
+	page, err := readMember(t.Context(), core, newListenState(true), "ws", "tok", 4, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if messagesOf(page).Len() != 1 {
+		t.Errorf("messages = %s, want 1 message preserved on paused page", messagesOf(page).Compact())
+	}
+	cursor, _ := page.Get("cursor")
+	if value, _ := cursor.IntOf(); value != 5 {
+		t.Errorf("cursor = %d, want 5", value)
+	}
+}
