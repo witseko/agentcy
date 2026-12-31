@@ -146,9 +146,8 @@ func takeStoppedRuns(ctx context.Context, tx *sql.Tx, room string) ([]stoppedRun
 	return stopped, err
 }
 
-// resumeStep is the write of one resume: it returns the result, the room, the author of
-// relaunch failure events, and the runs to relaunch.
-type resumeStep func(ctx context.Context, tx *sql.Tx) (wire.Value, string, int64, []stoppedRun, error)
+// resumeActor resolves the participant resuming a conversation inside the write transaction.
+type resumeActor func(ctx context.Context, tx *sql.Tx) (*participant, error)
 
 // relaunchRun starts a new fresh run in the slot of a stopped run.
 type relaunchRun func(ctx context.Context, run stoppedRun) (core.Outcome, error)
@@ -156,14 +155,18 @@ type relaunchRun func(ctx context.Context, run stoppedRun) (core.Outcome, error)
 // resume commits a resume and then relaunches the runs that the pause stopped. A failed
 // relaunch does not undo the resume: the core records it as an event, so the team and the
 // human see which slot needs a manual relaunch.
-func (handler *Handler) resume(ctx context.Context, workspace string, step resumeStep, relaunch relaunchRun, now int64) (core.Outcome, error) {
+func (handler *Handler) resume(ctx context.Context, workspace string, note *string, resolve resumeActor, relaunch relaunchRun, now int64) (core.Outcome, error) {
 	var room string
 	var actor int64
 	var runs []stoppedRun
 	result, err := handler.writeResult(ctx, workspace, func(ctx context.Context, tx *sql.Tx) (wire.Value, error) {
-		value, resumedRoom, author, stopped, stepErr := step(ctx, tx)
-		room, actor, runs = resumedRoom, author, stopped
-		return value, stepErr
+		member, err := resolve(ctx, tx)
+		if err != nil {
+			return wire.Value{}, err
+		}
+		value, stopped, err := resumeConversation(ctx, tx, member, note, now)
+		room, actor, runs = member.Room, member.ID, stopped
+		return value, err
 	})
 	if err != nil {
 		return core.Outcome{}, err
@@ -206,39 +209,33 @@ func (handler *Handler) recordRelaunchFailure(ctx context.Context, workspace, ro
 // memberResume resumes the conversation of a lead or co-lead and relaunches the stopped
 // fresh runs with the caller's own authority.
 func (handler *Handler) memberResume(ctx context.Context, workspace string, request *wire.Resume, now int64) (core.Outcome, error) {
-	step := func(ctx context.Context, tx *sql.Tx) (wire.Value, string, int64, []stoppedRun, error) {
-		member, err := refreshParticipant(ctx, tx, request.Token, false, now)
-		if err != nil {
-			return wire.Value{}, "", 0, nil, err
-		}
-		value, runs, err := resumeConversation(ctx, tx, member, request.Note, now)
-		return value, member.Room, member.ID, runs, err
+	resolve := func(ctx context.Context, tx *sql.Tx) (*participant, error) {
+		return refreshParticipant(ctx, tx, request.Token, false, now)
 	}
 	relaunch := func(ctx context.Context, run stoppedRun) (core.Outcome, error) {
 		return handler.launch(ctx, workspace, &wire.Launch{
 			Workspace: workspace, Token: request.Token, Name: run.name, Plugin: run.plugin, Relaunch: true,
 		}, now)
 	}
-	return handler.resume(ctx, workspace, step, relaunch, now)
+	return handler.resume(ctx, workspace, request.Note, resolve, relaunch, now)
 }
 
 // operatorResume resumes a conversation for the human and relaunches the stopped fresh
 // runs as the human.
 func (handler *Handler) operatorResume(ctx context.Context, workspace string, request *wire.OperatorResume, now int64) (core.Outcome, error) {
-	step := func(ctx context.Context, tx *sql.Tx) (wire.Value, string, int64, []stoppedRun, error) {
+	resolve := func(ctx context.Context, tx *sql.Tx) (*participant, error) {
 		human, err := writingActor(ctx, tx, request.Conversation)
 		if err != nil {
-			return wire.Value{}, "", 0, nil, err
+			return nil, err
 		}
-		value, runs, err := resumeConversation(ctx, tx, &human.participant, request.Note, now)
-		return value, request.Conversation, human.ID, runs, err
+		return &human.participant, nil
 	}
 	relaunch := func(ctx context.Context, run stoppedRun) (core.Outcome, error) {
 		return handler.operatorLaunch(ctx, workspace, &wire.OperatorLaunch{
 			ConversationHeader: request.ConversationHeader, Name: run.name, Plugin: run.plugin, Relaunch: true,
 		}, now)
 	}
-	return handler.resume(ctx, workspace, step, relaunch, now)
+	return handler.resume(ctx, workspace, request.Note, resolve, relaunch, now)
 }
 
 // pauseWindow is one pause of a conversation. end is the current time for a pause that
@@ -248,12 +245,8 @@ type pauseWindow struct {
 	end   int64
 }
 
-// roomPauses reads the pauses of a room in time order, the current one last.
-func roomPauses(ctx context.Context, tx *sql.Tx, room string, now int64) ([]pauseWindow, error) {
-	var pausedAt sql.NullInt64
-	if err := tx.QueryRowContext(ctx, selectPausedAt, room).Scan(&pausedAt); err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
-	}
+// finishedRoomPauses reads the finished pauses of a room in time order.
+func finishedRoomPauses(ctx context.Context, tx *sql.Tx, room string) ([]pauseWindow, error) {
 	rows, err := tx.QueryContext(ctx, selectPauses, room)
 	if err != nil {
 		return nil, err
@@ -267,7 +260,17 @@ func roomPauses(ctx context.Context, tx *sql.Tx, room string, now int64) ([]paus
 		}
 		windows = append(windows, window)
 	}
-	if err := rows.Err(); err != nil {
+	return windows, rows.Err()
+}
+
+// roomPauses reads the pauses of a room in time order, appending the current pause up to now.
+func roomPauses(ctx context.Context, tx *sql.Tx, room string, now int64) ([]pauseWindow, error) {
+	var pausedAt sql.NullInt64
+	if err := tx.QueryRowContext(ctx, selectPausedAt, room).Scan(&pausedAt); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	windows, err := finishedRoomPauses(ctx, tx, room)
+	if err != nil {
 		return nil, err
 	}
 	if pausedAt.Valid {

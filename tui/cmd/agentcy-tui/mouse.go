@@ -69,50 +69,19 @@ func (m model) regionAt(x int) region {
 // onClick routes a left or right click to the window, form or main screen part under it.
 // Row 0 is the top bar, so body rows start at 1.
 func (m model) onClick(mouse tea.Mouse) (tea.Model, tea.Cmd) {
-	if m.keysPanel.open {
-		if id := m.zoneAt(mouse.X, mouse.Y); id != "" {
-			return m.clickZone(id)
+	if overlay, open := m.activeOverlay(); open && overlay.click != nil {
+		if next, cmd, handled := overlay.click(m, mouse); handled {
+			return next, cmd
 		}
-		return m, nil
 	}
-	if m.rename.open || m.goal.open || m.taskAlert.open || m.deletingWorkplace() {
-		// These dialogs are modal: only their keys act until enter or esc closes them.
+	if m.deletingWorkplace() {
 		return m, nil
-	}
-	if m.teamsWindow.open {
-		if mouse.Button != tea.MouseLeft {
-			return m, nil
-		}
-		if id := m.zoneAt(mouse.X, mouse.Y); id != "" {
-			return m.clickZone(id)
-		}
-		return m.clickTeams(mouse.X, mouse.Y-1, max(m.height-2, 1))
 	}
 	if mouse.Button == tea.MouseRight {
 		return m.onRightClick(mouse)
 	}
 	if mouse.Button != tea.MouseLeft {
 		return m, nil
-	}
-	if m.cores.open {
-		if id := m.zoneAt(mouse.X, mouse.Y); id != "" {
-			return m.clickZone(id)
-		}
-		return m.clickCores(mouse.X, mouse.Y-1, max(m.height-2, 1))
-	}
-	if m.concepts.open {
-		if id := m.zoneAt(mouse.X, mouse.Y); id != "" {
-			return m.clickZone(id)
-		}
-		return m.clickConcepts(mouse.X, mouse.Y-1, max(m.height-2, 1))
-	}
-	if m.contextMenu.open {
-		if mouse.Y == m.height-1 {
-			if id := m.zoneAt(mouse.X, mouse.Y); id != "" {
-				return m.clickZone(id)
-			}
-		}
-		return m.clickContextMenu(mouse.X, mouse.Y)
 	}
 	if id := m.zoneAt(mouse.X, mouse.Y); id != "" {
 		return m.clickZone(id)
@@ -261,7 +230,7 @@ func (m model) clickForm(x int, row int, height int) (tea.Model, tea.Cmd) {
 	}
 	if kind == fieldWorkerName && x-formLeft(m.width) >= sourceColumn {
 		command := m.form.setFocus(field + 1)
-		m.form.changeSource(workerRow, "right", len(m.plugins))
+		m.form.changeSource(workerRow, "right", m.plugins)
 		return m, command
 	}
 	return m, m.form.setFocus(field)

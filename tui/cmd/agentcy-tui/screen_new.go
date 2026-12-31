@@ -41,14 +41,21 @@ const (
 // leadFields counts the fields before the first worker row.
 const leadFields = 4
 
-// workerRow is one worker slot: a name and a source, where source 0 is manual and source i
-// is the plugin at index i-1.
+// workerRow is one worker slot: a name and the plugin name that launches it, or "" when
+// the worker joins by pasted prompt. A plugin that is not currently configured stays
+// recorded so saving the form as a team does not drop it, while creation treats it as a
+// pasted prompt.
 type workerRow struct {
 	name   textinput.Model
-	source int
-	// wantPlugin is the plugin a saved team asked for, kept until the plugin list arrives
-	// and cleared when the user changes the source.
-	wantPlugin string
+	plugin string
+}
+
+// configuredPlugin returns the row's plugin if it is in plugins, or "" for manual join.
+func (row workerRow) configuredPlugin(plugins []string) string {
+	if row.plugin != "" && slices.Contains(plugins, row.plugin) {
+		return row.plugin
+	}
+	return ""
 }
 
 // formState holds the new chat form.
@@ -135,28 +142,19 @@ func (f *formState) applyTeam(name string, team savedTeam, plugins []string, wid
 	f.leadName = newNameInput(team.Lead)
 	f.workers = make([]workerRow, 0, len(team.Workers))
 	for _, worker := range team.Workers {
-		f.workers = append(f.workers, workerRow{name: newNameInput(worker.Name), wantPlugin: worker.Plugin})
+		f.workers = append(f.workers, workerRow{name: newNameInput(worker.Name), plugin: worker.Plugin})
 	}
-	missing := f.resolveSources(plugins)
 	f.resize(width, height)
-	return missing
+	return f.missingPlugins(plugins)
 }
 
-// resolveSources points each row that waits for a plugin at that plugin's source index.
-// A row whose plugin is not configured joins by pasted prompt. It returns those workers as
+// missingPlugins returns the workers whose saved plugin is not in plugins, formatted as
 // "name (plugin)".
-func (f *formState) resolveSources(plugins []string) []string {
+func (f formState) missingPlugins(plugins []string) []string {
 	var missing []string
-	for row := range f.workers {
-		want := f.workers[row].wantPlugin
-		if want == "" {
-			continue
-		}
-		index := slices.Index(plugins, want)
-		// Index -1 gives source 0, the pasted prompt.
-		f.workers[row].source = index + 1
-		if index < 0 {
-			missing = append(missing, strings.TrimSpace(f.workers[row].name.Value())+" ("+want+")")
+	for _, row := range f.workers {
+		if row.plugin != "" && !slices.Contains(plugins, row.plugin) {
+			missing = append(missing, strings.TrimSpace(row.name.Value())+" ("+row.plugin+")")
 		}
 	}
 	return missing
@@ -268,7 +266,7 @@ func (m model) formKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.form.toggleIsolated()
 		return m, nil
 	case isChoiceKey(key) && kind == fieldWorkerSource:
-		m.form.changeSource(row, key, len(m.plugins))
+		m.form.changeSource(row, key, m.plugins)
 		return m, nil
 	}
 	var command tea.Cmd
@@ -286,8 +284,11 @@ func (m model) pasteIntoBrief() (tea.Model, tea.Cmd) {
 	return m, tea.Batch(focus, m.pasteCmd())
 }
 
-// onPasted inserts clipboard text at the brief's cursor while the new chat form is open.
+// onPasted inserts a clipboard reply only while the brief still has focus.
 func (m model) onPasted(msg pastedMsg) model {
+	if _, open := m.activeOverlay(); open {
+		return m
+	}
 	if msg.err != nil {
 		return m.showError("Not pasted: " + msg.err.Error())
 	}
@@ -324,15 +325,20 @@ func isChoiceKey(key string) bool {
 	return key == "left" || key == "right" || key == "space" || key == " "
 }
 
-// changeSource cycles a worker's source through manual and each plugin.
-func (f *formState) changeSource(row int, key string, pluginCount int) {
+// changeSource cycles a worker's source through manual ("") and each configured plugin.
+func (f *formState) changeSource(row int, key string, plugins []string) {
 	step := 1
 	if key == "left" {
 		step = -1
 	}
-	choices := pluginCount + 1
-	f.workers[row].wantPlugin = ""
-	f.workers[row].source = (f.workers[row].source + step + choices) % choices
+	choices := len(plugins) + 1
+	current := slices.Index(plugins, f.workers[row].plugin) + 1
+	next := (current + step + choices) % choices
+	if next == 0 {
+		f.workers[row].plugin = ""
+		return
+	}
+	f.workers[row].plugin = plugins[next-1]
 }
 
 // briefCursorOnLastRow reports whether the cursor is on the brief's last visual row, so down
@@ -416,17 +422,9 @@ func (m model) removeWorker(row int) (tea.Model, tea.Cmd) {
 	return m, m.form.setFocus(min(m.form.focus, m.form.fieldCount()-2))
 }
 
-// sourceName returns the plugin chosen by a source index, or "" for manual.
-func sourceName(source int, plugins []string) string {
-	if source <= 0 || source > len(plugins) {
-		return ""
-	}
-	return plugins[source-1]
-}
-
-// sourceLabel shows a source index as its plugin name or "manual".
-func sourceLabel(source int, plugins []string) string {
-	if name := sourceName(source, plugins); name != "" {
+// sourceLabel shows a worker's configured plugin name or manualSource.
+func sourceLabel(row workerRow, plugins []string) string {
+	if name := row.configuredPlugin(plugins); name != "" {
 		return name
 	}
 	return manualSource
@@ -453,7 +451,7 @@ func (f formState) request(directory string, plugins []string) (CreateRequest, [
 		name := strings.TrimSpace(row.name.Value())
 		names = append(names, name)
 		request.Invitees = append(request.Invitees, name)
-		if plugin := sourceName(row.source, plugins); plugin != "" {
+		if plugin := row.configuredPlugin(plugins); plugin != "" {
 			launches = append(launches, slotLaunch{name: name, plugin: plugin})
 		}
 	}
@@ -712,7 +710,7 @@ func (m model) createSummary() []string {
 	prompts := []string{roleStyle("lead").Render(cleanLine(strings.TrimSpace(f.leadName.Value())))}
 	for _, row := range f.workers {
 		name := cleanLine(strings.TrimSpace(row.name.Value()))
-		if plugin := sourceName(row.source, m.plugins); plugin != "" {
+		if plugin := row.configuredPlugin(m.plugins); plugin != "" {
 			lines = append(lines, bar+roleStyle("worker").Render(cleanLine(plugin))+textStyle.Render(" starts ")+
 				brightStyle.Render(name)+textStyle.Render(" right away."))
 		} else {
@@ -792,11 +790,11 @@ func (m model) workerLine(row int, width int) string {
 		marker = accentStyle.Render("› ")
 	}
 	note := ""
-	if sourceName(worker.source, m.plugins) != "" {
+	if worker.configuredPlugin(m.plugins) != "" {
 		note = dimStyle.Render("starts on create")
 	}
 	line := marker + pad(worker.name.View(), nameFieldWidth) + "  " + dimStyle.Render(fmt.Sprintf("%-8s", "worker")) +
-		"  " + choice(sourceLabel(worker.source, m.plugins), sourceFocused) + "  " + note
+		"  " + choice(sourceLabel(worker, m.plugins), sourceFocused) + "  " + note
 	if remove, _ := m.removeButton(row); remove != "" {
 		line = pad(line, width-removeButtonWidth) + remove
 	}

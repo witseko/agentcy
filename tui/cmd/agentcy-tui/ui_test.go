@@ -488,8 +488,8 @@ func TestSavedTeamWithAMissingPluginJoinsByPastedPrompt(t *testing.T) {
 	fake := &fakeOperator{plugins: PluginList{Plugins: []PluginSummary{{Name: "glm"}}}}
 	m := teamsModel(fake, writeTeams(t, validTeams, 0o600))
 	m = openNewChat(t, m)
-	if m.form.workers[0].source != 0 || !strings.Contains(m.status, "Reviewer (codex)") {
-		t.Fatalf("source %d, status %q: want a pasted prompt and a notice", m.form.workers[0].source, m.status)
+	if m.form.workers[0].configuredPlugin(m.plugins) != "" || !strings.Contains(m.status, "Reviewer (codex)") {
+		t.Fatalf("configuredPlugin %q, status %q: want a pasted prompt and a notice", m.form.workers[0].configuredPlugin(m.plugins), m.status)
 	}
 	m = typeText(t, m, "Check retries")
 	m, command := press(t, m, "ctrl+s")
@@ -499,13 +499,41 @@ func TestSavedTeamWithAMissingPluginJoinsByPastedPrompt(t *testing.T) {
 	}
 }
 
+// TestKeyHelpBlocksPasteToHiddenBrief checks terminal pastes and delayed clipboard replies.
+func TestKeyHelpBlocksPasteToHiddenBrief(t *testing.T) {
+	m := openNewChat(t, teamsModel(&fakeOperator{}, t.TempDir()))
+	m = typeText(t, m, "Original")
+	m, _ = press(t, m, "ctrl+t")
+	next, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyF1})
+	m = next.(model)
+	if !m.teamsWindow.open || !m.keysPanel.open {
+		t.Fatal("expected key help above Teams")
+	}
+	for _, msg := range []tea.Msg{
+		tea.PasteMsg{Content: "terminal"},
+		tea.ClipboardMsg{Content: "clipboard"},
+		pastedMsg{text: "desktop"},
+	} {
+		next, _ = m.Update(msg)
+		if got := next.(model).form.brief.Value(); got != "Original" {
+			t.Errorf("%T changed the hidden brief to %q", msg, got)
+		}
+	}
+	m, _ = press(t, m, "esc")
+	m, _ = press(t, m, "esc")
+	next, _ = m.Update(tea.PasteMsg{Content: " text"})
+	if got := next.(model).form.brief.Value(); got != "Original text" {
+		t.Errorf("brief after closing dialogs = %q", got)
+	}
+}
+
 func TestTeamsWindowSavesTheFormRowsAndTheFormReappliesThem(t *testing.T) {
 	fake := &fakeOperator{plugins: PluginList{Plugins: []PluginSummary{{Name: "glm"}}}}
 	dataDir := t.TempDir()
 	m := teamsModel(fake, dataDir)
 	m = openNewChat(t, m)
 	m, _ = press(t, m, "ctrl+n")
-	m.form.changeSource(1, "right", len(m.plugins))
+	m.form.changeSource(1, "right", m.plugins)
 	m, _ = press(t, m, "ctrl+t")
 	m, _ = press(t, m, "s")
 	m = typeText(t, m, "Duos")
@@ -520,7 +548,7 @@ func TestTeamsWindowSavesTheFormRowsAndTheFormReappliesThem(t *testing.T) {
 	m, _ = press(t, m, "esc")
 	m, _ = press(t, m, "esc")
 	m = openNewChat(t, m)
-	if m.form.team != "Duos" || !slices.Equal(workerNames(m), []string{"Worker", "Worker 2"}) || m.form.workers[1].source != 1 {
+	if m.form.team != "Duos" || !slices.Equal(workerNames(m), []string{"Worker", "Worker 2"}) || m.form.workers[1].configuredPlugin(m.plugins) != "glm" {
 		t.Fatalf("reopened form has team %q workers %v", m.form.team, workerNames(m))
 	}
 }
@@ -1123,8 +1151,8 @@ func TestClickingAWorkerSourceChangesIt(t *testing.T) {
 	}
 	row := workerLine - scrollFirst(len(fieldOf), focusLine, 38)
 	m, _ = click(t, m, formLeft(120)+sourceColumn+2, 1+row)
-	if m.form.workers[0].source != 1 || m.form.focus != leadFields+1 {
-		t.Fatalf("source %d focus %d", m.form.workers[0].source, m.form.focus)
+	if m.form.workers[0].configuredPlugin(m.plugins) == "" || m.form.focus != leadFields+1 {
+		t.Fatalf("plugin %q focus %d", m.form.workers[0].plugin, m.form.focus)
 	}
 }
 
