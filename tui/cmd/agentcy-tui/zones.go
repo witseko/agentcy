@@ -27,24 +27,8 @@ func place(spans []span, x int, y int) []zone {
 // zones lists the buttons and key hints on screen. It follows the layout the views draw:
 // row 0 is the top bar, the body starts at row 1, and the key bar is the last row.
 func (m model) zones() []zone {
-	if m.keysPanel.open {
-		_, hintSpans := m.hintBar(m.keysPanelHelp(), m.hintBarWidth())
-		return place(hintSpans, 1, m.height-1)
-	}
-	if m.contextMenu.open {
-		_, hintSpans := m.hintBar(m.contextMenuHelp(), m.hintBarWidth())
-		return place(hintSpans, 1, m.height-1)
-	}
-	if m.cores.open {
-		_, hintSpans := m.hintBar(m.coresHelp(), m.hintBarWidth())
-		return place(hintSpans, 1, m.height-1)
-	}
-	if m.concepts.open {
-		_, hintSpans := m.hintBar(m.conceptsHelp(), m.hintBarWidth())
-		return place(hintSpans, 1, m.height-1)
-	}
-	if m.teamsWindow.open {
-		_, hintSpans := m.hintBar(m.teamsHelp(), m.hintBarWidth())
+	if overlay, open := m.activeOverlay(); open && overlay.hintZones {
+		_, hintSpans := m.hintBar(overlay.help(m), m.hintBarWidth())
 		return place(hintSpans, 1, m.height-1)
 	}
 	bodyHeight := max(m.height-2, 1)

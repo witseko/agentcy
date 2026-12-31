@@ -16,12 +16,13 @@ type keysPanelState struct {
 
 // typing reports whether keys go to a text field, so a plain ? is text and not a command.
 func (m model) typing() bool {
-	switch {
-	case m.teamsWindow.open:
-		return m.teamsWindow.naming
-	case m.rename.open, m.goal.open, m.screen == screenNew, m.screen == screenSearch:
+	if overlay, open := m.activeOverlay(); open && overlay.typing != nil {
+		return overlay.typing(m)
+	}
+	switch m.screen {
+	case screenNew, screenSearch:
 		return true
-	case m.screen == screenChat:
+	case screenChat:
 		if m.chat.closing {
 			return true
 		}

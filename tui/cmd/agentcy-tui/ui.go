@@ -402,26 +402,8 @@ func (m model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.opensKeysPanel(msg) {
 		return m.openKeysPanel(), nil
 	}
-	if m.cores.open {
-		return m.coresKey(msg)
-	}
-	if m.concepts.open {
-		return m.conceptsKey(msg)
-	}
-	if m.taskAlert.open {
-		return m.taskAlertKey(msg)
-	}
-	if m.contextMenu.open {
-		return m.contextMenuKey(msg)
-	}
-	if m.rename.open {
-		return m.renameKey(msg)
-	}
-	if m.goal.open {
-		return m.goalKey(msg)
-	}
-	if m.teamsWindow.open {
-		return m.teamsKey(msg)
+	if overlay, open := m.activeOverlay(); open {
+		return overlay.key(m, msg)
 	}
 	if msg.String() == workplacesKey && m.screen != screenWorkplaces && m.canOpenWorkplaces() {
 		return m.openWorkplaces()
@@ -448,24 +430,10 @@ func (m model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // updateFocusedInput forwards other messages, such as cursor blinks and pastes, to the
 // text field that has focus.
 func (m model) updateFocusedInput(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if overlay, open := m.activeOverlay(); open && overlay.updateInput != nil {
+		return overlay.updateInput(m, msg)
+	}
 	var command tea.Cmd
-	if m.cores.open || m.concepts.open {
-		return m, nil
-	}
-	if m.rename.open {
-		m.rename.input, command = m.rename.input.Update(msg)
-		return m, command
-	}
-	if m.goal.open {
-		m.goal.input, command = m.goal.input.Update(msg)
-		return m, command
-	}
-	if m.teamsWindow.open {
-		if m.teamsWindow.naming {
-			m.teamsWindow.name, command = m.teamsWindow.name.Update(msg)
-		}
-		return m, command
-	}
 	switch m.screen {
 	case screenNew:
 		m.form, command = m.form.updateFocused(msg)
@@ -666,33 +634,7 @@ func (m model) View() tea.View {
 	if m.deletingWorkplace() {
 		body = m.drawDeleteWorkplace(body)
 	}
-	if m.rename.open {
-		body = m.drawRename(body)
-	}
-	if m.goal.open {
-		body = m.drawGoal(body)
-	}
-	if m.teamsWindow.open {
-		body = m.drawTeams(body)
-	}
-	if m.concepts.open {
-		body = m.drawConcepts(body)
-	}
-	if m.cores.open {
-		body = m.drawCores(body)
-	}
-	if m.contextMenu.open {
-		body = m.drawContextMenu(body)
-	}
-	if m.taskAlert.open {
-		body = m.drawTaskAlert(body)
-	}
-	if m.keysPanel.open {
-		body = m.drawKeysPanel(body)
-	}
-	if m.popup.kind != popupNone {
-		body = m.drawPopup(body)
-	}
+	body = m.drawOverlays(body)
 	help := m.currentHelp()
 	lines := make([]string, 0, m.height)
 	lines = append(lines, m.topBar())
@@ -710,25 +652,8 @@ func (m model) View() tea.View {
 // currentHelp returns the hints of the bottom bar: those of the top window, else those of
 // the screen.
 func (m model) currentHelp() []hint {
-	switch {
-	case m.popup.kind != popupNone:
-		return []hint{{"esc", "dismiss"}}
-	case m.keysPanel.open:
-		return m.keysPanelHelp()
-	case m.taskAlert.open:
-		return m.taskAlertHelp()
-	case m.contextMenu.open:
-		return m.contextMenuHelp()
-	case m.cores.open:
-		return m.coresHelp()
-	case m.concepts.open:
-		return m.conceptsHelp()
-	case m.rename.open:
-		return []hint{{"⏎", "rename"}, {"esc", "cancel"}}
-	case m.goal.open:
-		return []hint{{"⏎", "save goal"}, {"tab", "state"}, {"esc", "cancel"}}
-	case m.teamsWindow.open:
-		return m.teamsHelp()
+	if overlay, open := m.activeOverlay(); open {
+		return overlay.help(m)
 	}
 	switch m.screen {
 	case screenNew:
