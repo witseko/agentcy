@@ -499,6 +499,34 @@ func TestSavedTeamWithAMissingPluginJoinsByPastedPrompt(t *testing.T) {
 	}
 }
 
+// TestKeyHelpBlocksPasteToHiddenBrief checks terminal pastes and delayed clipboard replies.
+func TestKeyHelpBlocksPasteToHiddenBrief(t *testing.T) {
+	m := openNewChat(t, teamsModel(&fakeOperator{}, t.TempDir()))
+	m = typeText(t, m, "Original")
+	m, _ = press(t, m, "ctrl+t")
+	next, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyF1})
+	m = next.(model)
+	if !m.teamsWindow.open || !m.keysPanel.open {
+		t.Fatal("expected key help above Teams")
+	}
+	for _, msg := range []tea.Msg{
+		tea.PasteMsg{Content: "terminal"},
+		tea.ClipboardMsg{Content: "clipboard"},
+		pastedMsg{text: "desktop"},
+	} {
+		next, _ = m.Update(msg)
+		if got := next.(model).form.brief.Value(); got != "Original" {
+			t.Errorf("%T changed the hidden brief to %q", msg, got)
+		}
+	}
+	m, _ = press(t, m, "esc")
+	m, _ = press(t, m, "esc")
+	next, _ = m.Update(tea.PasteMsg{Content: " text"})
+	if got := next.(model).form.brief.Value(); got != "Original text" {
+		t.Errorf("brief after closing dialogs = %q", got)
+	}
+}
+
 func TestTeamsWindowSavesTheFormRowsAndTheFormReappliesThem(t *testing.T) {
 	fake := &fakeOperator{plugins: PluginList{Plugins: []PluginSummary{{Name: "glm"}}}}
 	dataDir := t.TempDir()
