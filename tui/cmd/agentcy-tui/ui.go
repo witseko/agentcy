@@ -430,7 +430,10 @@ func (m model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // updateFocusedInput forwards other messages, such as cursor blinks and pastes, to the
 // text field that has focus.
 func (m model) updateFocusedInput(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if overlay, open := m.activeOverlay(); open && overlay.updateInput != nil {
+	if overlay, open := m.activeOverlay(); open {
+		if overlay.updateInput == nil {
+			return m, nil
+		}
 		return overlay.updateInput(m, msg)
 	}
 	var command tea.Cmd

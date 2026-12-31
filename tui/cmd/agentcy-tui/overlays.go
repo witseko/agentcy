@@ -79,9 +79,6 @@ func modalOverlays() []modalOverlay {
 			help:      func(m model) []hint { return m.coresHelp() },
 			draw:      func(m model, body []string) []string { return m.drawCores(body) },
 			hintZones: true,
-			updateInput: func(m model, _ tea.Msg) (tea.Model, tea.Cmd) {
-				return m, nil
-			},
 			click: func(m model, mouse tea.Mouse) (tea.Model, tea.Cmd, bool) {
 				return m.clickOverlayList(mouse, m.clickCores)
 			},
@@ -92,9 +89,6 @@ func modalOverlays() []modalOverlay {
 			help:      func(m model) []hint { return m.conceptsHelp() },
 			draw:      func(m model, body []string) []string { return m.drawConcepts(body) },
 			hintZones: true,
-			updateInput: func(m model, _ tea.Msg) (tea.Model, tea.Cmd) {
-				return m, nil
-			},
 			click: func(m model, mouse tea.Mouse) (tea.Model, tea.Cmd, bool) {
 				return m.clickOverlayList(mouse, m.clickConcepts)
 			},

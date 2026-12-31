@@ -286,8 +286,11 @@ func (m model) pasteIntoBrief() (tea.Model, tea.Cmd) {
 	return m, tea.Batch(focus, m.pasteCmd())
 }
 
-// onPasted inserts clipboard text at the brief's cursor while the new chat form is open.
+// onPasted inserts a clipboard reply only while the brief still has focus.
 func (m model) onPasted(msg pastedMsg) model {
+	if _, open := m.activeOverlay(); open {
+		return m
+	}
 	if msg.err != nil {
 		return m.showError("Not pasted: " + msg.err.Error())
 	}
