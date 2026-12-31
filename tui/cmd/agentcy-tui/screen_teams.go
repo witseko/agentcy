@@ -138,16 +138,12 @@ func (m model) startTeamName() (tea.Model, tea.Cmd) {
 	return m, m.teamsWindow.name.Focus()
 }
 
-// formTeam returns the form rows as a saved team. A row that still waits for a plugin
-// that is not configured keeps that plugin, so a save does not drop it.
-func (f formState) formTeam(plugins []string) savedTeam {
+// formTeam returns the form rows as a saved team. A row whose saved plugin is not
+// configured keeps that plugin, so saving does not drop it.
+func (f formState) formTeam() savedTeam {
 	team := savedTeam{Lead: strings.TrimSpace(f.leadName.Value()), Workers: []savedWorker{}}
 	for _, row := range f.workers {
-		plugin := sourceName(row.source, plugins)
-		if row.wantPlugin != "" {
-			plugin = row.wantPlugin
-		}
-		team.Workers = append(team.Workers, savedWorker{Name: strings.TrimSpace(row.name.Value()), Plugin: plugin})
+		team.Workers = append(team.Workers, savedWorker{Name: strings.TrimSpace(row.name.Value()), Plugin: row.plugin})
 	}
 	return team
 }
@@ -158,7 +154,7 @@ func (m model) saveFormAsTeam(name string) model {
 	if !validName(name) {
 		return m.showError(fmt.Sprintf("Not saved: a team name has 1 to %d characters.", maxNameLength))
 	}
-	team := m.form.formTeam(m.plugins)
+	team := m.form.formTeam()
 	names := []string{team.Lead}
 	for _, worker := range team.Workers {
 		names = append(names, worker.Name)

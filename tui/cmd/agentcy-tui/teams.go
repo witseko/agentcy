@@ -1,9 +1,9 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -32,21 +32,21 @@ var (
 // savedWorker is one worker of a saved team. An empty Plugin means the worker joins by
 // pasted prompt.
 type savedWorker struct {
-	Name   string
-	Plugin string
+	Name   string `json:"name"`
+	Plugin string `json:"plugin,omitempty"`
 }
 
 // savedTeam is a lead name and its workers, in form order.
 type savedTeam struct {
-	Lead    string
-	Workers []savedWorker
+	Lead    string        `json:"lead"`
+	Workers []savedWorker `json:"workers"`
 }
 
 // teamBook is the content of teams.json: the saved teams by name and the default team's
 // name ("" for none).
 type teamBook struct {
-	Default string
-	Teams   map[string]savedTeam
+	Default string               `json:"default"`
+	Teams   map[string]savedTeam `json:"teams"`
 }
 
 // newTeamBook returns an empty book.
@@ -59,7 +59,9 @@ func newTeamBook() *teamBook {
 func cloneBook(book *teamBook) *teamBook {
 	copied := &teamBook{Default: book.Default, Teams: make(map[string]savedTeam, len(book.Teams))}
 	for name, team := range book.Teams {
-		copied.Teams[name] = savedTeam{Lead: team.Lead, Workers: slices.Clone(team.Workers)}
+		// Encode a team with no workers as an empty array, never null.
+		team.Workers = append([]savedWorker{}, team.Workers...)
+		copied.Teams[name] = team
 	}
 	return copied
 }
@@ -110,8 +112,8 @@ func (store teamStore) load() (*teamBook, error) {
 	return cloneBook(book), nil
 }
 
-// save replaces teams.json with book, private to the user. It refuses a book that load
-// would reject, so the file stays readable.
+// save replaces teams.json with book, private to the user. It refuses an invalid book
+// before touching the file, so the stored file stays readable.
 func (store teamStore) save(book *teamBook) error {
 	if store.path == "" {
 		return errTeamsDisabled
@@ -119,37 +121,15 @@ func (store teamStore) save(book *teamBook) error {
 	if book == nil {
 		return errTeamsInvalid
 	}
-	data := []byte(encodeTeams(book).Indented() + "\n")
+	data, err := json.MarshalIndent(cloneBook(book), "", "  ")
+	if err != nil {
+		return errTeamsInvalid
+	}
+	data = append(data, '\n')
 	if _, err := parseTeams(data); err != nil {
 		return err
 	}
 	return paths.WritePrivateFile(store.path, data)
-}
-
-// encodeTeams returns book as JSON, with the teams in sorted order. A worker without a
-// plugin has no "plugin" member.
-func encodeTeams(book *teamBook) wire.Value {
-	teams := wire.NewObject()
-	for _, name := range teamNames(book) {
-		team := book.Teams[name]
-		workers := make([]wire.Value, 0, len(team.Workers))
-		for _, worker := range team.Workers {
-			entry := wire.NewObject()
-			entry.Set("name", wire.TextValue(worker.Name))
-			if worker.Plugin != "" {
-				entry.Set("plugin", wire.TextValue(worker.Plugin))
-			}
-			workers = append(workers, entry)
-		}
-		entry := wire.NewObject()
-		entry.Set("lead", wire.TextValue(team.Lead))
-		entry.Set("workers", wire.ListValue(workers))
-		teams.Set(name, entry)
-	}
-	document := wire.NewObject()
-	document.Set("default", wire.TextValue(book.Default))
-	document.Set("teams", teams)
-	return document
 }
 
 // parseTeams validates the content of teams.json: an object with only "default" and

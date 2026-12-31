@@ -71,6 +71,18 @@ func TestParseTeamsRejectsBadContent(t *testing.T) {
 		content string
 	}{
 		{"not JSON", `{not json`},
+		{"second document", `{} {}`},
+		{"null document", `null`},
+		{"null default", `{"default":null}`},
+		{"null teams", `{"teams":null}`},
+		{"null workers", `{"teams":{"A":{"lead":"Lead","workers":null}}}`},
+		{"null plugin", `{"teams":{"A":{"lead":"Lead","workers":[{"name":"W","plugin":null}]}}}`},
+		{"empty plugin", `{"teams":{"A":{"lead":"Lead","workers":[{"name":"W","plugin":""}]}}}`},
+		{"wrong case teams", `{"Teams":{}}`},
+		{"wrong case lead", `{"teams":{"A":{"Lead":"Lead"}}}`},
+		{"wrong case plugin", `{"teams":{"A":{"lead":"Lead","workers":[{"name":"W","PLUGIN":"glm"}]}}}`},
+		{"unpaired surrogate", `{"teams":{"A":{"lead":"Lead\ud800"}}}`},
+		{"invalid UTF-8", "{\"teams\":{\"A\":{\"lead\":\"Lead\xff\"}}}"},
 		{"unknown top field", `{"teams": {}, "extra": 1}`},
 		{"unknown team field", `{"teams": {"A": {"lead": "Lead", "open": true}}}`},
 		{"unknown worker field", `{"teams": {"A": {"lead": "Lead", "workers": [{"name": "W", "isolated": true}]}}}`},

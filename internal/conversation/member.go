@@ -123,13 +123,14 @@ func (handler *Handler) memberReportUsage(ctx context.Context, workspace string,
 // finds its store, the caller's key as a hint, and the wake behavior of a request that a
 // participant token authenticates.
 type memberMeta struct {
-	credential       credentialKind
-	secret           string
-	hint             string
-	releasesRound    bool
-	addsOnlyMessages bool
-	noWakeOnRead     bool
-	noWake           bool
+	credential        credentialKind
+	secret            string
+	hint              string
+	releasesRound     bool
+	addsOnlyMessages  bool
+	blocksWhilePaused bool
+	noWakeOnRead      bool
+	noWake            bool
 }
 
 // describeMemberRequest is the one place that knows the credential of each member
@@ -161,13 +162,13 @@ func describeMemberRequest(request wire.Request) memberMeta {
 	case *wire.Read:
 		return memberMeta{credential: participantToken, secret: typed.Token, hint: typed.Workspace, releasesRound: true, noWakeOnRead: true}
 	case *wire.Post:
-		return memberMeta{credential: participantToken, secret: typed.Token, hint: typed.Workspace, releasesRound: true, addsOnlyMessages: typed.Kind != kindProposal}
+		return memberMeta{credential: participantToken, secret: typed.Token, hint: typed.Workspace, releasesRound: true, addsOnlyMessages: typed.Kind != kindProposal, blocksWhilePaused: true}
 	case *wire.ClaimTask:
-		return memberMeta{credential: participantToken, secret: typed.Token, hint: typed.Workspace, releasesRound: true, addsOnlyMessages: true}
+		return memberMeta{credential: participantToken, secret: typed.Token, hint: typed.Workspace, releasesRound: true, addsOnlyMessages: true, blocksWhilePaused: true}
 	case *wire.SetGoal:
 		return memberMeta{credential: participantToken, secret: typed.Token, hint: typed.Workspace, releasesRound: true, addsOnlyMessages: true}
 	case *wire.WriteConcept:
-		return memberMeta{credential: participantToken, secret: typed.Token, hint: typed.Workspace, addsOnlyMessages: true}
+		return memberMeta{credential: participantToken, secret: typed.Token, hint: typed.Workspace, addsOnlyMessages: true, blocksWhilePaused: true}
 	case *wire.ListConcepts:
 		return memberMeta{credential: participantToken, secret: typed.Token, hint: typed.Workspace, noWake: true}
 	}
@@ -243,6 +244,11 @@ func (handler *Handler) participantRequest(ctx context.Context, request wire.Req
 		member, released, err := refreshParticipantReleasing(ctx, tx, meta.secret, meta.releasesRound, now)
 		if err != nil {
 			return wire.Value{}, err
+		}
+		if meta.blocksWhilePaused && !member.Retired {
+			if err := checkNotPaused(member); err != nil {
+				return wire.Value{}, err
+			}
 		}
 		room = member.Room
 		roundReleased = released
