@@ -331,15 +331,21 @@ func (m model) inviteLayout(bodyHeight int) (box []string, row int, col int, slo
 		}
 	}
 
+	named := len(slots)
+	hint := "Press o to let workers choose their names."
+	if len(slots) > 0 && slots[0] == openInviteCard {
+		named--
+		hint = "Open invite is reusable. Press o to disable."
+	}
 	lines := []string{
-		brightStyle.Render("Paste these into your chats"),
-		dimStyle.Render(fmt.Sprintf("%d slot(s) wait for a chat · %d run from a plugin", len(slots), launched)),
-		dimStyle.Render("Paste each prompt into its chat. A code works once, for one hour."),
+		brightStyle.Render("Join prompts · v to select text"),
+		dimStyle.Render(fmt.Sprintf("%d named invites pending · %d plugin runs", named, launched)),
+		dimStyle.Render(hint),
+		dimStyle.Render("Named codes work once and expire in one hour."),
 	}
 	if m.clipboard == nil {
 		lines = append(lines, warnStyle.Render("Copies are not confirmed. If paste is empty, press v to select."))
 	}
-	lines = append(lines, "")
 	switch {
 	case !m.chat.loaded:
 		lines = append(lines, dimStyle.Render("Loading the slots."), "")
@@ -381,15 +387,24 @@ func (m model) inviteLayout(bodyHeight int) (box []string, row int, col int, slo
 	return box, row, col, slotOf
 }
 
+// inviteCopyButton keeps the rendered label and its mouse target the same width.
+func (m model) inviteCopyButton(index int, name string) (string, []span) {
+	label := "Copy"
+	if m.inviteWindow.copied[inviteCopyKey(name)] {
+		label = "Copy again"
+	}
+	return m.buttons(button{id: fmt.Sprintf("card:%d", index), label: label})
+}
+
 // inviteCard draws a prompt preview and leaves space for its copy control.
 func (m model) inviteCard(index int, name string, selected bool, inner int) []string {
-	action, _ := m.buttons(button{id: fmt.Sprintf("card:%d", index), label: "Copy"})
+	action, _ := m.inviteCopyButton(index, name)
 	copyKey := inviteCopyKey(name)
 	mark := "  "
 	if m.inviteWindow.copied[copyKey] {
-		mark, action = okStyle.Render("✓ "), okStyle.Render("copied")
+		mark = okStyle.Render("✓ ")
 		if m.clipboard == nil {
-			mark, action = warnStyle.Render("? "), warnStyle.Render("sent")
+			mark = warnStyle.Render("? ")
 		}
 	}
 	if selected && !m.inviteWindow.copied[copyKey] {

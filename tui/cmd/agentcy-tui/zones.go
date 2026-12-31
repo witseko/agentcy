@@ -155,11 +155,7 @@ func (m model) inviteZones(bodyHeight int) []zone {
 		if slot < 0 || index > 0 && slotOf[index-1] == slot {
 			continue
 		}
-		slotName := slots[slot]
-		if m.inviteWindow.copied[inviteCopyKey(slotName)] {
-			continue
-		}
-		_, spans := m.buttons(button{id: fmt.Sprintf("card:%d", slot), label: "Copy"})
+		_, spans := m.inviteCopyButton(slot, slots[slot])
 		zones = append(zones, place(spans, left+2+inner-buttonsWidth(spans), 1+top+index)...)
 	}
 	_, spans := m.inviteButtons()
