@@ -590,7 +590,7 @@ func (m *model) resizeInputs() {
 	}
 	resizeTextInput(&m.search.input, center-6)
 	if m.rename.open {
-		resizeTextInput(&m.rename.input, popupWidth(m.width, popupMaxWidth)-4-len("Title ")-1)
+		m.rename.resize(m.width)
 	}
 	if m.goal.open {
 		resizeTextInput(&m.goal.input, popupWidth(m.width, popupMaxWidth)-4-len("Goal  ")-1)
