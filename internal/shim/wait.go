@@ -160,7 +160,7 @@ func readMember(ctx context.Context, core Exchanger, state *listenState, workspa
 		}
 	}
 	unreadOther := 0
-	if !flag(page, "wake") && !flag(page, "closed") && !flag(page, "retired") {
+	if !flag(page, "wake") && !flag(page, "closed") && !flag(page, "paused") && !flag(page, "retired") {
 		unreadOther = messagesOf(page).Len()
 		page.Set("messages", wire.ListValue(nil))
 		page.Set("cursor", wire.IntValue(after))
