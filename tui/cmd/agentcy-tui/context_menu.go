@@ -411,7 +411,7 @@ func (m model) formWorkerMenuItems(workerRow int) []contextItem {
 			id: "form:cycle-source", label: "Next join source",
 			action: func(m model) (tea.Model, tea.Cmd) {
 				if workerRow >= 0 && workerRow < len(m.form.workers) {
-					m.form.changeSource(workerRow, "right", len(m.plugins))
+					m.form.changeSource(workerRow, "right", m.plugins)
 				}
 				return m, nil
 			},
