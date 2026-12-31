@@ -262,3 +262,50 @@ func TestARefusedWorkplaceDeletionShowsTheError(t *testing.T) {
 		t.Fatalf("popup %+v, want the core's error", m.popup)
 	}
 }
+
+// folderlessFake returns an operator with one workplace that has no project folder.
+func folderlessFake() *fakeOperator {
+	return &fakeOperator{stores: WorkplaceList{Stores: []Workplace{
+		{Key: strings.Repeat("8a5edab2", 8), Conversations: 1},
+	}}}
+}
+
+func TestEnterOnAWorkplaceWithoutAFolderShowsTheChatsOfAllFolders(t *testing.T) {
+	fake := folderlessFake()
+	m := started(t, fake, "/start", 120)
+
+	m = pressDriven(t, m, "enter")
+
+	if m.screen != screenHome || !m.allFolders || m.directory != "/start" || m.popup.kind != popupNone {
+		t.Fatalf("screen %v all folders %v directory %q popup %v, want the chats of all folders",
+			m.screen, m.allFolders, m.directory, m.popup.kind)
+	}
+	if last := fake.lists[len(fake.lists)-1]; !last.All {
+		t.Fatalf("last list request %+v, want all folders", last)
+	}
+}
+
+func TestANewChatCannotStartInAWorkplaceWithoutAFolder(t *testing.T) {
+	m := started(t, folderlessFake(), "/start", 120)
+
+	m = pressDriven(t, m, "n")
+
+	if m.screen != screenWorkplaces || m.popup.kind != popupError {
+		t.Fatalf("screen %v popup %v, want an error on the workplaces", m.screen, m.popup.kind)
+	}
+}
+
+func TestAWorkplaceWithoutAFolderHasAReadableName(t *testing.T) {
+	fake := folderlessFake()
+
+	view := ansi.Strip(started(t, fake, "/start", 120).View().Content)
+
+	for _, want := range []string{folderlessName, "no folder · 8a5edab2"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("view lacks %q:\n%s", want, view)
+		}
+	}
+	if strings.Contains(view, fake.stores.Stores[0].Key) {
+		t.Errorf("view shows the full key:\n%s", view)
+	}
+}

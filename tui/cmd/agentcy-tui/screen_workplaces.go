@@ -26,6 +26,10 @@ const (
 	workplacesKey = "ctrl+w"
 	// workplacesCrumb is the first part of the top bar breadcrumb. A click opens the screen.
 	workplacesCrumb = "Workplaces"
+	// folderlessName names a workplace whose chats have no project folder.
+	folderlessName = "Chats without a folder"
+	// shortKeyLength is how much of its key tells one workplace without a folder from another.
+	shortKeyLength = 8
 	// oldCoreDelete tells the human that the running core cannot delete a store.
 	oldCoreDelete = "The running core is too old to delete workplaces. Stop it with c and run agentcy ui again."
 )
@@ -202,6 +206,7 @@ func (m model) workplacesKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 // chooseWorkplace checks that the selected workplace's folder exists before switching to it.
+// A workplace without a folder shows its chats among the chats of all folders.
 // The check runs as a command so a slow mount does not stall the UI.
 func (m model) chooseWorkplace(newChat bool) (tea.Model, tea.Cmd) {
 	item, found := m.selectedWorkplace()
@@ -209,7 +214,11 @@ func (m model) chooseWorkplace(newChat bool) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if item.Directory == "" {
-		return m.showError("This workplace has no project folder."), nil
+		if newChat {
+			return m.showError("This workplace has no project folder, so a new chat cannot start in it."), nil
+		}
+		m = m.switchFolder(m.directory, true)
+		return m.inform("Showing chats " + m.scopeLabel() + "."), m.loadList()
 	}
 	return m, func() tea.Msg {
 		info, err := os.Stat(item.Directory)
@@ -220,9 +229,22 @@ func (m model) chooseWorkplace(newChat bool) (tea.Model, tea.Cmd) {
 	}
 }
 
-// onWorkplaceChecked switches the UI to the checked workplace's folder. It drops what belongs
-// to the previous folder: its chat list, the open chat and the last search. With newChat it
-// opens the new chat form there.
+// switchFolder shows the chat list of directory, or of every folder with allFolders. It drops
+// what belongs to the previous list: its chats, the open chat and the last search.
+func (m model) switchFolder(directory string, allFolders bool) model {
+	m.directory = directory
+	m.allFolders = allFolders
+	m.list = listState{}
+	m.chat = chatState{}
+	m.search = newSearch()
+	m.inviteWindow = inviteState{}
+	m.screen = screenHome
+	m.resizeInputs()
+	return m
+}
+
+// onWorkplaceChecked switches the UI to the checked workplace's folder. With newChat it opens
+// the new chat form there.
 func (m model) onWorkplaceChecked(msg workplaceCheckedMsg) (tea.Model, tea.Cmd) {
 	if m.screen != screenWorkplaces {
 		return m, nil
@@ -230,14 +252,7 @@ func (m model) onWorkplaceChecked(msg workplaceCheckedMsg) (tea.Model, tea.Cmd) 
 	if msg.err != nil {
 		return m.showError("Folder " + msg.workplace.Directory + " no longer exists. Press f in the chat list to see its chats among all folders."), nil
 	}
-	m.directory = msg.workplace.Directory
-	m.allFolders = false
-	m.list = listState{}
-	m.chat = chatState{}
-	m.search = newSearch()
-	m.inviteWindow = inviteState{}
-	m.screen = screenHome
-	m.resizeInputs()
+	m = m.switchFolder(msg.workplace.Directory, false)
 	if !msg.newChat {
 		return m.inform("Showing chats in " + folderLabel(m.directory, m.home, 60) + "."), m.loadList()
 	}
@@ -308,7 +323,7 @@ func (m model) drawDeleteWorkplace(body []string) []string {
 	for _, line := range wrapLines(description, width-4, "") {
 		lines = append(lines, textStyle.Render(line))
 	}
-	lines = append(lines, "", dimStyle.Render(folderLabel(item.Directory, m.home, width-4)), "", keyHints(hintPairs(m.workplacesHelp())...))
+	lines = append(lines, "", dimStyle.Render(workplaceFolder(item, m.home, width-4)), "", keyHints(hintPairs(m.workplacesHelp())...))
 	box := framedBox(" Delete "+workplaceName(item)+"? ", errorStyle, lines, width)
 	return overlay(body, box, max((len(body)-len(box))/2, 0), max((m.width-width)/2, 0), m.width)
 }
@@ -372,12 +387,22 @@ func (m model) workplacesView(width int, height int) []string {
 	return lines
 }
 
-// workplaceName returns the folder name of a workplace, or its key when it has no folder.
+// workplaceName returns the folder name of a workplace, or folderlessName when it has none.
 func workplaceName(item Workplace) string {
 	if item.Directory == "" {
-		return cleanLine(item.Key)
+		return folderlessName
 	}
 	return cleanLine(filepath.Base(item.Directory))
+}
+
+// workplaceFolder draws the folder of a workplace within width columns. Without a folder it
+// adds the start of the key, because several workplaces can have none.
+func workplaceFolder(item Workplace, home string, width int) string {
+	label := folderLabel(item.Directory, home, width)
+	if item.Directory == "" {
+		label += " · " + ansi.Truncate(cleanLine(item.Key), shortKeyLength, "")
+	}
+	return label
 }
 
 // countOf returns a count with its noun, in the plural unless the count is 1.
@@ -406,7 +431,7 @@ func workplaceLines(item Workplace, home string, width int, now time.Time) []str
 	return []string{
 		brightStyle.Render(ansi.Truncate(workplaceName(item), max(width-3, 10), "…")),
 		ansi.Truncate(activeLabel(item.Open)+detail, max(width-3, 10), "…"),
-		dimStyle.Render(folderLabel(item.Directory, home, max(width-3, 10))),
+		dimStyle.Render(workplaceFolder(item, home, max(width-3, 10))),
 	}
 }
 

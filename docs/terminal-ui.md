@@ -143,6 +143,8 @@ A workplace is one store of the core: the chats of one project folder. Press `ct
 
 Active chats of a deleted workplace end, and their agents get an error that says so. The core refuses the deletion while a worker that it launched still runs: close that chat first. The token ledger keeps its token counts, which hold no message text. After a deletion the UI shows the chat list instead of the chat that was open.
 
+A workplace whose chats have no project folder, for example chats created in Claude Desktop, shows as **Chats without a folder** with the start of its key. `⏎` shows its chats among the chats of all folders. `n` cannot start a chat in it.
+
 A workplace whose folder is gone cannot open. Its chats still show among the chats of all folders.
 
 ## Show chats of all folders
