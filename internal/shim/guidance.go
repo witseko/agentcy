@@ -70,6 +70,10 @@ const checkpointJoinNote = "You continue this slot from its checkpoint. Read old
 // than the first page holds. It is not from the Python shim.
 const checkpointMoreNote = " More messages follow your checkpoint than one page holds: read on after the cursor with wait_seconds=0 until more is false, and check conversation_status for your open tasks before you act."
 
+// checkpointMoreTasksNote follows checkpointJoinNote when the join's open task preview
+// did not fit every open task of the slot.
+const checkpointMoreTasksNote = " The open task preview is incomplete. Get your open task IDs with conversation_status and read each missing task with read_messages(task_id=ID) before you act."
+
 // waitContext is everything that guidance reads about one read.
 type waitContext struct {
 	status          progress.Status

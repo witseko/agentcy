@@ -224,7 +224,7 @@ func (shim *shimServer) joinConversation(call toolCall) (wire.Value, error) {
 			next += checkpointMoreNote
 		}
 		if moreTasks, found := result.Get("more_open_tasks"); found && moreTasks.Boolean {
-			next += " The open task preview is incomplete. Get your open task IDs with conversation_status and read each missing task with read_messages(task_id=ID) before you act."
+			next += checkpointMoreTasksNote
 		}
 		notes = append(notes, next)
 	}
