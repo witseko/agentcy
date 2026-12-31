@@ -352,8 +352,8 @@ func exportTasks(ctx context.Context, tx *sql.Tx, room string, visible map[int64
 	if err != nil {
 		return nil, err
 	}
-	// The export reads no clock, so a current pause counts with no length yet.
-	pauses, err := roomPauses(ctx, tx, room, 0)
+	// The export reads no clock, so only finished pauses shift task due times.
+	pauses, err := finishedRoomPauses(ctx, tx, room)
 	if err != nil {
 		return nil, err
 	}

@@ -261,7 +261,7 @@ func (m model) clickForm(x int, row int, height int) (tea.Model, tea.Cmd) {
 	}
 	if kind == fieldWorkerName && x-formLeft(m.width) >= sourceColumn {
 		command := m.form.setFocus(field + 1)
-		m.form.changeSource(workerRow, "right", len(m.plugins))
+		m.form.changeSource(workerRow, "right", m.plugins)
 		return m, command
 	}
 	return m, m.form.setFocus(field)

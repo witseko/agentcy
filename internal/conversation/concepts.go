@@ -268,7 +268,7 @@ func checkConceptWriter(member *participant) error {
 	case !member.Open:
 		return reject(conversationClosed)
 	}
-	return checkNotPaused(member)
+	return nil
 }
 
 const countConcepts = `SELECT count(*) FROM concept WHERE concept.room = ?`

@@ -553,7 +553,7 @@ func (m model) onPlugins(msg pluginsMsg) model {
 		m.plugins = append(m.plugins, plugin.Name)
 	}
 	if m.screen == screenNew && !m.form.submitting {
-		if missing := m.form.resolveSources(m.plugins); len(missing) > 0 {
+		if missing := m.form.missingPlugins(m.plugins); len(missing) > 0 {
 			m = m.inform(missingPluginNotice(missing))
 		}
 	}
